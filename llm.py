@@ -94,13 +94,15 @@ def _client() -> Groq:
     return Groq(api_key=os.environ["GROQ_API_KEY"], timeout=TIMEOUT_SECONDS)
 
 
-def _chat_request(messages: list[dict[str, str]], **kwargs: Any) -> str:
+def _chat_request(
+    messages: list[dict[str, str]], *, max_tokens: int = 1024, **kwargs: Any
+) -> str:
     client = _client()
     try:
         response = client.chat.completions.create(
             model=GROQ_MODEL,
             messages=messages,
-            max_tokens=1024,
+            max_tokens=max_tokens,
             temperature=0.2,
             **kwargs,
         )
@@ -255,12 +257,20 @@ def build_brief(
                 [
                     {"role": "system", "content": BRIEF_SYSTEM},
                     {"role": "user", "content": user_content},
-                ]
+                ],
+                max_tokens=2048,
             )
             if not text:
                 raise ValueError("empty reply from model")
             parsed = json.loads(text)
             brief = PreCallBrief.model_validate(parsed)
+            for section in brief.rebuttals:
+                stats = objection_counts.get(section.tactic_id, {})
+                if stats:
+                    section.sample_label = stats.get("sample_label", section.sample_label)
+                    section.thin_evidence = bool(
+                        stats.get("thin_evidence", section.thin_evidence)
+                    )
             return True, brief
         except Exception as exc:
             last_error = f"{type(exc).__name__}: {exc}"

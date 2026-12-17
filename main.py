@@ -146,31 +146,44 @@ def post_brief(req: BriefRequest) -> BriefResponse:
 
     if req.memory_on:
         memory_mode = "on"
-        deal_context, context_err = memory.recall_deal_context(
+        ok, data = memory.recall_deal_context(
             req.deal_id,
             "similar security objections and how they were resolved or not",
             max_tokens=1024,
         )
-        if context_err:
+        if not ok:
             no_memory = True
-            evidence_used.append(f"hindsight recall failed: {context_err}")
+            evidence_used.append(f"hindsight recall failed: {data}")
         else:
+            deal_context = data
             for item in deal_context:
                 evidence_used.append(item.get("text", "").strip())
             evidence_used.append("recall: similar deal memories from SQLite + Hindsight")
             playbook_recall = deal_context
 
-        playbook_items, playbook_err = memory.recall_playbook(
+        ok, data = memory.recall_playbook(
             "what tactics worked or failed on similar objections",
             max_tokens=1024,
         )
-        if playbook_err:
+        if not ok:
             no_memory = True
-            evidence_used.append(f"hindsight playbook recall failed: {playbook_err}")
+            evidence_used.append(f"hindsight playbook recall failed: {data}")
         else:
+            playbook_items = data
             evidence_used.append("recall: playbook-outcomes from Hindsight")
+            for item in playbook_items[:5]:
+                text = item.get("text", "").strip()
+                if text:
+                    evidence_used.append(text)
             if not playbook_recall:
                 playbook_recall = playbook_items
+
+        for item in ranking:
+            rate = item.get("success_rate")
+            evidence_used.append(
+                f"sqlite ranking: {item['tactic_id']} {item['sample_label']}"
+                + (f" ({round(rate * 100)}%)" if rate is not None else "")
+            )
 
     brief: dict[str, Any] | None = None
     error: str | None = None
@@ -257,6 +270,7 @@ def post_outcome(req: OutcomeRequest) -> OutcomeResponse:
         synced = False
         error = f"hindsight retain error: {exc}"
 
+    outcome["synced"] = synced
     with db.get_conn() as conn:
         ranking = _ranking(conn)
     return OutcomeResponse(
@@ -291,10 +305,15 @@ def get_playbook() -> dict[str, Any]:
     no_memory = False
 
     try:
-        playbook_recall, _ = memory.recall_playbook(
+        ok, data = memory.recall_playbook(
             "summary of which tactics worked or failed by objection type",
             max_tokens=1024,
         )
+        if not ok:
+            no_memory = True
+            playbook_recall = None
+        else:
+            playbook_recall = data
     except Exception as exc:  # noqa: BLE001
         no_memory = True
         playbook_recall = None
