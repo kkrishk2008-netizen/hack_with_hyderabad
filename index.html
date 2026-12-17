@@ -1,0 +1,904 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Deal Intelligence Agent</title>
+  <style>
+    :root {
+      --bg: #f6f7f9;
+      --panel: #ffffff;
+      --border: #e2e6ec;
+      --text: #1c2330;
+      --muted: #5b6573;
+      --accent: #2563eb;
+      --accent-soft: #eef2ff;
+      --bad: #b91c1c;
+      --warn: #b45309;
+      --ok: #15803d;
+      --thin: #b45309;
+    }
+
+    * { box-sizing: border-box; }
+
+    body {
+      margin: 0;
+      background: var(--bg);
+      color: var(--text);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      font-size: 14px;
+      line-height: 1.5;
+    }
+
+    .wrap {
+      max-width: 1100px;
+      margin: 0 auto;
+      padding: 20px;
+    }
+
+    header {
+      display: flex;
+      align-items: baseline;
+      gap: 12px;
+      margin-bottom: 16px;
+    }
+
+    header h1 { margin: 0; font-size: 18px; }
+    header .sub { color: var(--muted); font-size: 13px; }
+
+    .tabs {
+      display: flex;
+      gap: 8px;
+      margin-bottom: 16px;
+      border-bottom: 1px solid var(--border);
+    }
+
+    .tab {
+      cursor: pointer;
+      border: 1px solid var(--border);
+      border-bottom: none;
+      background: var(--panel);
+      padding: 8px 14px;
+      border-radius: 6px 6px 0 0;
+      font-size: 13px;
+      color: var(--muted);
+    }
+    .tab.active {
+      background: var(--accent-soft);
+      color: var(--accent);
+      border-color: var(--accent);
+    }
+
+    .panel {
+      display: none;
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-top: none;
+      border-radius: 0 0 8px 8px;
+      padding: 16px;
+    }
+    .panel.active { display: block; }
+
+    .fields { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+    .field { display: flex; flex-direction: column; gap: 4px; }
+    .field.full { grid-column: 1 / -1; }
+    .label { font-size: 12px; color: var(--muted); }
+    .input, .select, .textarea {
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 8px;
+      font: inherit;
+      background: var(--panel);
+      color: var(--text);
+    }
+    .textarea { resize: vertical; min-height: 120px; }
+
+    .toggle-row {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      margin: 10px 0;
+    }
+
+    .toggle {
+      position: relative;
+      width: 44px;
+      height: 24px;
+      background: #cbd5e1;
+      border-radius: 12px;
+      cursor: pointer;
+    }
+    .toggle.on { background: var(--accent); }
+    .toggle::after {
+      content: "";
+      position: absolute;
+      top: 2px;
+      left: 2px;
+      width: 20px;
+      height: 20px;
+      background: #fff;
+      border-radius: 50%;
+      box-shadow: 0 1px 2px rgba(0,0,0,.2);
+      transition: left .15s ease;
+    }
+    .toggle.on::after { left: 22px; }
+
+    .btn {
+      background: var(--accent);
+      color: #fff;
+      border: none;
+      border-radius: 6px;
+      padding: 8px 12px;
+      font: inherit;
+      cursor: pointer;
+    }
+    .btn.secondary { background: var(--panel); color: var(--text); border: 1px solid var(--border); }
+    .btn:disabled { opacity: .5; cursor: not-allowed; }
+
+    .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+
+    .spinner {
+      width: 20px;
+      height: 20px;
+      border: 2px solid var(--border);
+      border-top-color: var(--accent);
+      border-radius: 50%;
+      animation: spin .7s linear infinite;
+      display: inline-block;
+    }
+    @keyframes spin { to { transform: rotate(360deg); } }
+
+    .err {
+      background: #fef2f2;
+      color: var(--bad);
+      border: 1px solid #fecaca;
+      border-radius: 6px;
+      padding: 8px 12px;
+    }
+
+    .note { color: var(--muted); font-size: 12px; }
+    .muted { color: var(--muted); }
+    .bad { color: var(--bad); font-weight: 600; }
+    .warn { color: var(--warn); font-weight: 600; }
+    .ok { color: var(--ok); font-weight: 600; }
+    .thin-badge {
+      background: #fef3c7;
+      color: var(--thin);
+      border: 1px solid #fcd34d;
+      border-radius: 4px;
+      padding: 2px 6px;
+      font-size: 11px;
+      font-weight: 600;
+    }
+
+    .brief {
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 12px;
+      background: #fafbfc;
+    }
+    .brief h3 { margin: 0 0 6px 0; font-size: 14px; }
+    .brief .meta { color: var(--muted); font-size: 12px; }
+    .brief dl { margin: 6px 0 12px 0; }
+    .brief dt { font-size: 11px; color: var(--muted); margin-top: 8px; }
+    .brief dd { margin: 0 0 2px 0; }
+    .brief .rebuttals { margin-top: 8px; }
+    .brief .rebuttal {
+      border-left: 3px solid var(--accent);
+      padding: 6px 10px;
+      margin: 6px 0;
+      background: #fff;
+    }
+    .brief .rebuttal .tag {
+      font-size: 11px;
+      color: var(--muted);
+    }
+
+    .evidence {
+      background: var(--accent-soft);
+      border: 1px solid #c7d2fe;
+      border-radius: 6px;
+      padding: 8px 10px;
+      margin-top: 8px;
+    }
+    .evidence ul { margin: 4px 0 0 0; padding-left: 18px; }
+    .evidence li { font-size: 12px; }
+
+    .cards { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+    .card {
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 12px;
+      background: var(--panel);
+    }
+    .card h3 { margin: 0 0 8px 0; font-size: 13px; }
+    .card .head { display: flex; justify-content: space-between; align-items: center; }
+    .tactics ul { list-style: none; padding: 0; margin: 4px 0 0 0; }
+    .tactics li {
+      margin: 6px 0;
+      padding: 6px 8px;
+      border: 1px solid var(--border);
+      border-radius: 6px;
+    }
+    .tactics .tname { font-weight: 600; }
+    .tactics .stats { color: var(--muted); font-size: 12px; }
+    .ask-box textarea { min-height: 70px; }
+
+    .risks ul { list-style: none; padding: 0; margin: 4px 0 0 0; }
+    .risks li {
+      margin: 6px 0;
+      padding: 6px 8px;
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      background: #fff;
+    }
+    .risks .company { font-weight: 600; }
+    .risks .reasons { color: var(--muted); font-size: 12px; }
+    .risks .badge {
+      font-size: 11px;
+      background: #fef2f2;
+      color: var(--bad);
+      border: 1px solid #fecaca;
+      border-radius: 4px;
+      padding: 2px 6px;
+      font-weight: 600;
+    }
+
+    .section { margin-top: 16px; }
+    .section h2 { font-size: 14px; margin: 0 0 10px 0; color: var(--text); }
+    .section h3 { font-size: 13px; margin: 0 0 6px 0; color: var(--text); }
+    .empty { color: var(--muted); font-size: 13px; }
+
+    .outcome-form .field.full .note-row { display: flex; gap: 8px; align-items: center; }
+    .outcome-form .field.full .note-row .input { flex: 1; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header>
+      <h1>Deal Intelligence Agent</h1>
+      <span class="sub" id="status">connecting…</span>
+    </header>
+
+    <div class="tabs">
+      <div class="tab active" data-tab="tab1">Pre-Call Brief</div>
+      <div class="tab" data-tab="tab2">Tactics &amp; Playbook</div>
+    </div>
+
+    <div id="tab1" class="panel active">
+      <div class="section">
+        <h2>1. Pick a deal and a transcript</h2>
+        <div class="fields">
+          <div class="field">
+            <span class="label">Deal</span>
+            <select id="dealSelect" class="select"></select>
+          </div>
+          <div class="field">
+            <span class="label">Buyer role (optional)</span>
+            <input id="buyerRole" class="input" type="text" placeholder="e.g. CISO, CFO">
+          </div>
+        </div>
+        <div style="margin-top:12px;">
+          <span class="label">Call transcript</span>
+          <textarea id="transcript" class="textarea" placeholder="Paste the latest call transcript here..."></textarea>
+        </div>
+
+        <div class="toggle-row">
+          <span class="label" id="memoryLabel">Memory: OFF</span>
+          <div id="memoryToggle" class="toggle" role="switch" aria-checked="false" tabindex="0"></div>
+          <span class="note">When ON, the brief adds similar-deal and playbook recall from Hindsight plus SQLite counts.</span>
+        </div>
+
+        <div class="row" style="margin-top:14px;">
+          <button id="briefBtn" class="btn">Generate brief</button>
+          <span id="briefLoading" class="spinner" style="display:none;"></span>
+          <span id="briefError" class="err" style="display:none;"></span>
+        </div>
+
+        <div id="briefResult"></div>
+      </div>
+
+      <div class="section" style="margin-top:20px;">
+        <h2>2. Log an outcome</h2>
+        <div class="outcome-form fields">
+          <div class="field">
+            <span class="label">Suggestion ID</span>
+            <input id="outcomeSuggestionId" class="input" type="text" placeholder="e.g. s-D01-1">
+          </div>
+          <div class="field">
+            <span class="label">Deal ID</span>
+            <input id="outcomeDealId" class="input" type="text" placeholder="e.g. D01">
+          </div>
+          <div class="field">
+            <span class="label">Objection type</span>
+            <select id="outcomeObjection" class="select">
+              <option>price</option>
+              <option>security</option>
+              <option>integration</option>
+              <option>timing</option>
+              <option>competitor</option>
+            </select>
+          </div>
+          <div class="field">
+            <span class="label">Tactic ID</span>
+            <select id="outcomeTactic" class="select">
+              <option>pilot_offer</option>
+              <option>soc2_case_study</option>
+              <option>roi_breakdown</option>
+              <option>sandbox_poc</option>
+              <option>exec_sponsor</option>
+              <option>competitor_battlecard</option>
+            </select>
+          </div>
+          <div class="field">
+            <span class="label">Used?</span>
+            <select id="outcomeUsed" class="select">
+              <option value="true">Yes</option>
+              <option value="false">No</option>
+            </select>
+          </div>
+          <div class="field">
+            <span class="label">Result</span>
+            <select id="outcomeResult" class="select">
+              <option>advanced</option>
+              <option>stalled</option>
+              <option>won</option>
+              <option>lost</option>
+            </select>
+          </div>
+          <div class="field full">
+            <span class="label">Note</span>
+            <div class="note-row">
+              <input id="outcomeNote" class="input" type="text" placeholder="Why did it go this way? (optional)">
+            </div>
+          </div>
+        </div>
+        <div class="row" style="margin-top:12px;">
+          <button id="outcomeBtn" class="btn secondary">Log outcome</button>
+          <span id="outcomeLoading" class="spinner" style="display:none;"></span>
+          <span id="outcomeError" class="err" style="display:none;"></span>
+        </div>
+        <div id="outcomeResult" class="note"></div>
+      </div>
+    </div>
+
+    <div id="tab2" class="panel">
+      <div class="section">
+        <h2>Winning tactics</h2>
+        <div class="cards">
+          <div class="card tactics">
+            <div class="head">
+              <h3>Ranked by success rate</h3>
+              <span id="tacticsNoMemory" class="badge" style="display:none;">no memory</span>
+            </div>
+            <ul id="tacticsList"></ul>
+          </div>
+          <div class="card">
+            <h3>Ask the Playbook</h3>
+            <div class="ask-box">
+              <textarea id="askQuery" class="textarea" placeholder="Ask a question about past outcomes, e.g. 'What works when the CISO raises security?'"></textarea>
+              <div class="row" style="margin-top:8px;">
+                <button id="askBtn" class="btn secondary">Ask</button>
+                <span id="askLoading" class="spinner" style="display:none;"></span>
+                <span id="askError" class="err" style="display:none;"></span>
+              </div>
+            </div>
+            <div id="askResult" style="margin-top:10px;"></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="section" style="margin-top:16px;">
+        <h2>At-risk deals</h2>
+        <div class="card risks">
+          <div class="head">
+            <h3>Deals that need attention</h3>
+            <span id="risksNoMemory" class="badge" style="display:none;">no memory</span>
+          </div>
+          <ul id="risksList"></ul>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    "use strict";
+
+    const API = window.location.origin;
+
+    const state = {
+      deals: [],
+      ranking: [],
+      playbookRecall: null,
+      noMemory: false,
+      dealsLoaded: false,
+      briefInFlight: false,
+      outcomeInFlight: false,
+      askInFlight: false,
+    };
+
+    // ---- helpers ----
+
+    function el(id) { return document.getElementById(id); }
+
+    function show(node) { node.style.display = ""; }
+
+    function hide(node) { node.style.display = "none"; }
+
+    function setText(node, text) {
+      node.textContent = text == null ? "" : String(text);
+    }
+
+    function setAttr(node, name, value) {
+      if (value == null || value === false) {
+        node.removeAttribute(name);
+      } else {
+        node.setAttribute(name, value);
+      }
+    }
+
+    function errEl(id, msg) {
+      const n = el(id);
+      setText(n, msg || "");
+      show(n);
+    }
+
+    function clearErr(id) { hide(el(id)); }
+
+    function loading(load, target) {
+      if (load) {
+        show(target);
+      } else {
+        hide(target);
+      }
+    }
+
+    function escapeHtml(s) {
+      return String(s)
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;")
+        .replace(/'/g, "&#39;");
+    }
+
+    async function fetchJson(url, options) {
+      const res = await fetch(url, options);
+      const body = await res.json().catch(() => null);
+      if (!res.ok) {
+        throw new Error(body && body.detail ? body.detail : `HTTP ${res.status}`);
+      }
+      return body;
+    }
+
+    function prettyJson(v) {
+      try {
+        return JSON.stringify(v, null, 2);
+      } catch (e) {
+        return String(v);
+      }
+    }
+
+    // ---- status line ----
+
+    function setStatus(text, isBad) {
+      const s = el("status");
+      setText(s, text);
+      s.className = isBad ? "bad" : "muted";
+    }
+
+    // ---- tabs ----
+
+    document.querySelectorAll(".tab").forEach((tab) => {
+      tab.addEventListener("click", () => {
+        const target = tab.getAttribute("data-tab");
+        document.querySelectorAll(".tab").forEach((t) => t.classList.remove("active"));
+        tab.classList.add("active");
+        document.querySelectorAll(".panel").forEach((p) => p.classList.remove("active"));
+        el(target).classList.add("active");
+      });
+    });
+
+    // ---- memory toggle ----
+
+    let memoryOn = false;
+    const memoryToggle = el("memoryToggle");
+    const memoryLabel = el("memoryLabel");
+
+    memoryToggle.addEventListener("click", () => {
+      memoryOn = !memoryOn;
+      memoryToggle.classList.toggle("on", memoryOn);
+      setAttr(memoryToggle, "aria-checked", memoryOn);
+      memoryLabel.textContent = "Memory: " + (memoryOn ? "ON" : "OFF");
+    });
+    memoryToggle.addEventListener("keydown", (e) => {
+      if (e.key === " " || e.key === "Enter") {
+        e.preventDefault();
+        memoryToggle.click();
+      }
+    });
+
+    // ---- deals ----
+
+    async function loadDeals() {
+      try {
+        const deals = await fetchJson(API + "/deals");
+        state.deals = deals;
+        state.dealsLoaded = true;
+        const sel = el("dealSelect");
+        sel.innerHTML = "";
+        deals.forEach((d) => {
+          const opt = document.createElement("option");
+          opt.value = d.deal_id;
+          opt.textContent = `${d.deal_id} — ${d.company} (${d.stage})`;
+          sel.appendChild(opt);
+        });
+        if (deals.length === 0) {
+          const opt = document.createElement("option");
+          opt.value = "";
+          opt.textContent = "(no deals)";
+          sel.appendChild(opt);
+        }
+        refreshTab2();
+        setStatus("connected");
+      } catch (e) {
+        state.dealsLoaded = false;
+        setStatus("deals failed: " + e.message, true);
+      }
+    }
+
+    // ---- brief ----
+
+    el("briefBtn").addEventListener("click", async () => {
+      if (state.briefInFlight) return;
+      state.briefInFlight = true;
+      el("briefBtn").disabled = true;
+      loading(true, el("briefLoading"));
+      clearErr("briefError");
+      hide(el("briefResult"));
+
+      try {
+        const body = {
+          deal_id: el("dealSelect").value || "",
+          transcript: el("transcript").value || "",
+          memory_on: memoryOn,
+          buyer_role: el("buyerRole").value || "",
+        };
+        const res = await fetchJson(API + "/brief", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(body),
+        });
+
+        state.ranking = res.ranking || [];
+        state.playbookRecall = res.playbook_recall || null;
+        state.noMemory = !!res.no_memory;
+
+        el("tacticsNoMemory").style.display = state.noMemory ? "" : "none";
+        renderBrief(res);
+        refreshTab2();
+        hide(el("briefLoading"));
+      } catch (e) {
+        errEl("briefError", "Brief failed: " + e.message);
+        hide(el("briefLoading"));
+        setStatus("brief error", true);
+      } finally {
+        el("briefBtn").disabled = false;
+        state.briefInFlight = false;
+      }
+    });
+
+    function renderBrief(res) {
+      const out = el("briefResult");
+      out.innerHTML = "";
+
+      if (res.no_memory) {
+        const note = document.createElement("div");
+        note.className = "note";
+        note.textContent = "Memory unavailable; brief is built from SQLite only.";
+        out.appendChild(note);
+      }
+
+      if (!res.brief) {
+        const note = document.createElement("div");
+        note.className = "err";
+        note.textContent = res.error || "Brief was not returned.";
+        out.appendChild(note);
+        return;
+      }
+
+      const b = res.brief;
+      const card = document.createElement("div");
+      card.className = "brief";
+      card.innerHTML = "";
+      const h3 = document.createElement("h3");
+      h3.textContent = "Pre-call brief";
+      card.appendChild(h3);
+
+      const meta = document.createElement("div");
+      meta.className = "meta";
+      meta.textContent = `Deal ${b.deal_id} with ${b.company}, ${b.deal_stage}, $${Number(b.deal_value_usd).toLocaleString()}.`;
+      card.appendChild(meta);
+
+      const focus = document.createElement("p");
+      focus.style.marginTop = "8px";
+      focus.textContent = "Next call focus: " + (b.next_call_focus || "(not given)");
+      card.appendChild(focus);
+
+      const summ = document.createElement("p");
+      summ.textContent = "Call summary: " + (b.transcript_summary || "(not given)");
+      card.appendChild(summ);
+
+      if (b.objections && b.objections.length) {
+        const ol = document.createElement("ol");
+        ol.style.marginTop = "6px";
+        b.objections.forEach((o) => {
+          const li = document.createElement("li");
+          li.textContent = `${o.objection_type} — ${o.buyer_phrasing} (${o.confidence})`;
+          ol.appendChild(li);
+        });
+        card.appendChild(ol);
+      } else {
+        const p = document.createElement("p");
+        p.textContent = "Objections: none extracted.";
+        card.appendChild(p);
+      }
+
+      if (b.rebuttals && b.rebuttals.length) {
+        const block = document.createElement("div");
+        block.className = "rebuttals";
+        const h = document.createElement("h3");
+        h.textContent = "Rebuttals";
+        block.appendChild(h);
+        b.rebuttals.forEach((r) => {
+          const d = document.createElement("div");
+          d.className = "rebuttal";
+          const tag = document.createElement("div");
+          tag.className = "tag";
+          tag.textContent = `${r.objection_type} → ${r.tactic_id} (sample: ${r.sample_label})${r.thin_evidence ? " — thin evidence" : ""}`;
+          d.appendChild(tag);
+          const rb = document.createElement("div");
+          rb.textContent = r.rebuttal || "(no rebuttal given)";
+          d.appendChild(rb);
+          const why = document.createElement("div");
+          why.textContent = "Why it matters: " + (r.why_it_matters || "(not given)");
+          d.appendChild(why);
+          block.appendChild(d);
+        });
+        card.appendChild(block);
+      }
+
+      if (res.evidence_used && res.evidence_used.length) {
+        const ev = document.createElement("div");
+        ev.className = "evidence";
+        const h = document.createElement("strong");
+        h.textContent = "Evidence used";
+        ev.appendChild(h);
+        const ul = document.createElement("ul");
+        res.evidence_used.forEach((e) => {
+          const li = document.createElement("li");
+          li.textContent = e;
+          ul.appendChild(li);
+        });
+        ev.appendChild(ul);
+        card.appendChild(ev);
+      }
+
+      const mode = document.createElement("p");
+      mode.className = "note";
+      mode.textContent = `Memory mode: ${res.memory_mode}${res.no_memory ? " (no memory)" : ""}`;
+      card.appendChild(mode);
+
+      out.appendChild(card);
+    }
+
+    // ---- outcome ----
+
+    el("outcomeBtn").addEventListener("click", async () => {
+      if (state.outcomeInFlight) return;
+      state.outcomeInFlight = true;
+      el("outcomeBtn").disabled = true;
+      loading(true, el("outcomeLoading"));
+      clearErr("outcomeError");
+      hide(el("outcomeResult"));
+
+      try {
+        const body = {
+          suggestion_id: el("outcomeSuggestionId").value.trim() || "",
+          deal_id: el("outcomeDealId").value.trim() || "",
+          objection_type: el("outcomeObjection").value,
+          tactic_id: el("outcomeTactic").value,
+          used: el("outcomeUsed").value === "true",
+          result: el("outcomeResult").value,
+          note: el("outcomeNote").value.trim() || "",
+        };
+        const res = await fetchJson(API + "/outcome", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(body),
+        });
+
+        state.ranking = res.ranking || [];
+        refreshTab2();
+
+        const msg = document.createElement("div");
+        msg.className = "ok";
+        const syncedText = res.synced ? "synced to Hindsight." : "saved to SQLite; Hindsight sync will retry later.";
+        msg.textContent = "Outcome logged — " + syncedText;
+        el("outcomeResult").appendChild(msg);
+        hide(el("outcomeLoading"));
+      } catch (e) {
+        errEl("outcomeError", "Outcome failed: " + e.message);
+        hide(el("outcomeLoading"));
+        setStatus("outcome error", true);
+      } finally {
+        el("outcomeBtn").disabled = false;
+        state.outcomeInFlight = false;
+      }
+    });
+
+    // ---- tab 2 ----
+
+    function refreshTab2() {
+      renderTactics();
+      renderRisks();
+    }
+
+    function renderTactics() {
+      const list = el("tacticsList");
+      list.innerHTML = "";
+
+      const ranking = state.ranking && state.ranking.length ? state.ranking : [];
+      if (!ranking.length) {
+        const li = document.createElement("li");
+        li.className = "empty";
+        li.textContent = "No outcome data yet. Run the demo (reset + flow) to populate rankings.";
+        list.appendChild(li);
+        return;
+      }
+
+      ranking.forEach((t) => {
+        const li = document.createElement("li");
+        const name = document.createElement("div");
+        name.className = "tname";
+        name.textContent = t.tactic_id;
+        li.appendChild(name);
+
+        const stats = document.createElement("div");
+        stats.className = "stats";
+        stats.textContent = `${t.sample_label} — ${t.success_rate == null ? "no data" : (t.success_rate * 100).toFixed(0) + "% succeeded"}`;
+        li.appendChild(stats);
+
+        if (t.thin_evidence) {
+          const badge = document.createElement("span");
+          badge.className = "thin-badge";
+          badge.textContent = "thin evidence";
+          li.appendChild(badge);
+        }
+
+        if (t.failure_reasons && t.failure_reasons.length) {
+          const fr = document.createElement("div");
+          fr.style.marginTop = "4px";
+          fr.style.color = "var(--muted)";
+          fr.style.fontSize = "12px";
+          fr.textContent = "Known issues: " + t.failure_reasons[0] + (t.failure_reasons.length > 1 ? ` (+${t.failure_reasons.length - 1} more)` : "");
+          li.appendChild(fr);
+        }
+
+        list.appendChild(li);
+      });
+    }
+
+    function renderRisks() {
+      const list = el("risksList");
+      list.innerHTML = "";
+
+      let risks = [];
+      try {
+        risks = await fetchJson(API + "/risks");
+      } catch (e) {
+        const li = document.createElement("li");
+        li.className = "empty";
+        li.textContent = "Risks unavailable: " + e.message;
+        list.appendChild(li);
+        return;
+      }
+
+      if (!risks || !risks.length) {
+        const li = document.createElement("li");
+        li.className = "empty";
+        li.textContent = "No at-risk deals right now.";
+        list.appendChild(li);
+        return;
+      }
+
+      risks.forEach((r) => {
+        const li = document.createElement("li");
+        const company = document.createElement("div");
+        company.className = "company";
+        company.textContent = `${r.deal_id} — ${r.company}`;
+        li.appendChild(company);
+
+        const reasons = document.createElement("div");
+        reasons.className = "reasons";
+        reasons.textContent = r.reasons.join("; ");
+        li.appendChild(reasons);
+
+        if (r.stage) {
+          const badge = document.createElement("span");
+          badge.className = "badge";
+          badge.textContent = r.stage;
+          li.appendChild(badge);
+        }
+
+        list.appendChild(li);
+      });
+    }
+
+    // ---- ask ----
+
+    el("askBtn").addEventListener("click", async () => {
+      if (state.askInFlight) return;
+      state.askInFlight = true;
+      el("askBtn").disabled = true;
+      loading(true, el("askLoading"));
+      clearErr("askError");
+      hide(el("askResult"));
+
+      try {
+        const res = await fetchJson(API + "/ask", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ query: el("askQuery").value.trim() || "" }),
+        });
+
+        state.noMemory = !!res.no_memory;
+        el("tacticsNoMemory").style.display = state.noMemory ? "" : "none";
+
+        if (!res.answer) {
+          if (res.no_memory) {
+            const note = document.createElement("div");
+            note.className = "note";
+            note.textContent = "Memory unavailable; playbook reflect could not run.";
+            el("askResult").appendChild(note);
+          } else {
+            const note = document.createElement("div");
+            note.className = "note";
+            note.textContent = res.error || "No answer returned.";
+            el("askResult").appendChild(note);
+          }
+        } else {
+          const card = document.createElement("div");
+          card.className = "brief";
+          const h3 = document.createElement("h3");
+          h3.textContent = "Playbook answer";
+          card.appendChild(h3);
+          const p = document.createElement("p");
+          p.textContent = res.answer;
+          card.appendChild(p);
+          el("askResult").appendChild(card);
+        }
+
+        if (res.error && !res.no_memory) {
+          errEl("askError", res.error);
+        } else {
+          clearErr("askError");
+        }
+
+        hide(el("askLoading"));
+      } catch (e) {
+        errEl("askError", "Ask failed: " + e.message);
+        hide(el("askLoading"));
+        setStatus("ask error", true);
+      } finally {
+        el("askBtn").disabled = false;
+        state.askInFlight = false;
+      }
+    });
+
+    // ---- init ----
+
+    loadDeals();
+  </script>
+</body>
+</html>

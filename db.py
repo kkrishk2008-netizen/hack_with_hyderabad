@@ -47,6 +47,7 @@ CREATE TABLE IF NOT EXISTS calls (
     deal_id TEXT NOT NULL REFERENCES deals(deal_id) ON DELETE CASCADE,
     call_number INTEGER NOT NULL,
     transcript TEXT NOT NULL,
+    buyer_role TEXT NOT NULL DEFAULT '',
     objections_json TEXT NOT NULL DEFAULT '[]',
     timestamp TEXT NOT NULL,
     synced INTEGER NOT NULL DEFAULT 0
@@ -81,7 +82,7 @@ CREATE INDEX IF NOT EXISTS idx_outcomes_deal ON outcomes(deal_id);
 CREATE INDEX IF NOT EXISTS idx_outcomes_tactic ON outcomes(tactic_id);
 """
 
-SYNC_TABLES = ("calls", "suggestions", "outcomes")
+SYNC_TABLES = ("calls", "outcomes")
 
 
 def utc_now_iso() -> str:
@@ -100,7 +101,7 @@ def parse_ts(value: str) -> datetime:
 
 def connect(db_path: str | None = None) -> sqlite3.Connection:
     path = db_path or os.getenv("DEAL_DB_PATH", DEFAULT_DB_PATH)
-    conn = sqlite3.connect(path)
+    conn = sqlite3.connect(path, timeout=15.0)
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA foreign_keys = ON")
     return conn
@@ -121,6 +122,7 @@ def get_conn(db_path: str | None = None) -> Iterator[sqlite3.Connection]:
 
 def init_db(db_path: str | None = None) -> None:
     with get_conn(db_path) as conn:
+        conn.execute("PRAGMA journal_mode=WAL;")
         conn.executescript(SCHEMA)
 
 
@@ -222,6 +224,7 @@ def add_call(
     objections: list[str] | None = None,
     timestamp: str | None = None,
     synced: bool = False,
+    buyer_role: str = "",
 ) -> str:
     objections = list(objections or [])
     for objection in objections:
@@ -229,18 +232,19 @@ def add_call(
     ts = timestamp or utc_now_iso()
     conn.execute(
         """
-        INSERT INTO calls (call_id, deal_id, call_number, transcript,
+        INSERT INTO calls (call_id, deal_id, call_number, transcript, buyer_role,
                            objections_json, timestamp, synced)
-        VALUES (?, ?, ?, ?, ?, ?, ?)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?)
         ON CONFLICT(call_id) DO UPDATE SET
             deal_id = excluded.deal_id,
             call_number = excluded.call_number,
             transcript = excluded.transcript,
+            buyer_role = excluded.buyer_role,
             objections_json = excluded.objections_json,
             timestamp = excluded.timestamp
         """,
-        (call_id, deal_id, call_number, transcript, json.dumps(objections), ts,
-         int(synced)),
+        (call_id, deal_id, call_number, transcript, buyer_role,
+         json.dumps(objections), ts, int(synced)),
     )
     update_deal_contact(conn, deal_id, ts)
     return call_id
@@ -550,22 +554,25 @@ def list_unsynced(conn: sqlite3.Connection, table: str) -> list[dict]:
     if table not in SYNC_TABLES:
         raise ValueError(f"table must be one of {SYNC_TABLES}")
     if table == "calls":
-        rows = conn.execute("SELECT * FROM calls WHERE synced = 0").fetchall()
+        rows = conn.execute(
+            "SELECT * FROM calls WHERE synced = 0 ORDER BY timestamp ASC, call_id ASC"
+        ).fetchall()
         return [_call_dict(row) for row in rows]
-    if table == "suggestions":
-        rows = conn.execute("SELECT * FROM suggestions WHERE synced = 0").fetchall()
-        return [_suggestion_dict(row) for row in rows]
-    rows = conn.execute("SELECT * FROM outcomes WHERE synced = 0").fetchall()
+    rows = conn.execute(
+        "SELECT * FROM outcomes WHERE synced = 0 ORDER BY timestamp ASC, suggestion_id ASC"
+    ).fetchall()
     return [_outcome_dict(row) for row in rows]
 
 
 def mark_synced(conn: sqlite3.Connection, table: str, row_id: str) -> None:
     if table not in SYNC_TABLES:
         raise ValueError(f"table must be one of {SYNC_TABLES}")
-    key = "suggestion_id" if table == "outcomes" else (
-        "call_id" if table == "calls" else "suggestion_id"
-    )
+    key = "call_id" if table == "calls" else "suggestion_id"
     conn.execute(f"UPDATE {table} SET synced = 1 WHERE {key} = ?", (row_id,))
+    if table == "outcomes":
+        conn.execute(
+            "UPDATE suggestions SET synced = 1 WHERE suggestion_id = ?", (row_id,)
+        )
 
 
 def count_unsynced(conn: sqlite3.Connection) -> int:
