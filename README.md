@@ -43,3 +43,4 @@ Groq:      PASS — openai/gpt-oss-120b replied 'OK'
 
 Exit code is `0` only when both Hindsight and Groq pass. On failure, the output
 names the variable to check (`HINDSIGHT_URL`, `HINDSIGHT_API_KEY`, or `GROQ_API_KEY`).
+# hack_with_hyderabad
