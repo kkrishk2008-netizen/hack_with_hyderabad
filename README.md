@@ -66,9 +66,9 @@ Variables in `.env`:
 Hindsight. It prints progress per deal and per retained item, so slowness is
 easy to tell from a hang.
 
-Open `index.html` in a browser for the two-tab UI. It calls the API at
-`http://127.0.0.1:8000`; serve it from the same origin or point `API` at the
-server (see the `API` constant in `index.html`).
+Open `http://127.0.0.1:8000/` in a browser for the two-tab UI. The server
+returns `index.html` from `GET /`, and the page calls the API on the same
+origin (`window.location.origin`).
 
 ## Architecture
 
@@ -105,6 +105,7 @@ server (see the `API` constant in `index.html`).
 | `POST` | `/brief` | Pre-call brief. Body: `deal_id`, `transcript`, `memory_on`, `buyer_role`. |
 | `POST` | `/outcome` | Log an outcome. Writes SQLite, then retains to Hindsight, then updates ranking. |
 | `GET` | `/deals` | List deals. |
+| `GET` | `/deals/{deal_id}/transcript` | Latest call transcript, buyer role, and open suggestions for a deal. |
 | `GET` | `/playbook` | Tactic ranking plus Hindsight playbook recall. |
 | `POST` | `/ask` | Ask the playbook a question (Hindsight reflect). |
 | `GET` | `/risks` | At-risk deals with reasons. |

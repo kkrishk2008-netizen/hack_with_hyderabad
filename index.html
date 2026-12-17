@@ -90,6 +90,7 @@
       font: inherit;
       background: var(--panel);
       color: var(--text);
+      width: 100%;
     }
     .textarea { resize: vertical; min-height: 120px; }
 
@@ -251,6 +252,21 @@
 
     .outcome-form .field.full .note-row { display: flex; gap: 8px; align-items: center; }
     .outcome-form .field.full .note-row .input { flex: 1; }
+
+    .suggestions { margin-top: 10px; }
+    .suggestions ul { list-style: none; padding: 0; margin: 4px 0 0 0; }
+    .suggestions li {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      flex-wrap: wrap;
+      margin: 6px 0;
+      padding: 6px 8px;
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      background: #fff;
+    }
+    .suggestions .sug-text { flex: 1; font-size: 13px; }
   </style>
 </head>
 <body>
@@ -278,10 +294,13 @@
             <input id="buyerRole" class="input" type="text" placeholder="e.g. CISO, CFO">
           </div>
         </div>
-        <div style="margin-top:12px;">
+        <div class="field full" style="margin-top:12px;">
           <span class="label">Call transcript</span>
           <textarea id="transcript" class="textarea" placeholder="Paste the latest call transcript here..."></textarea>
+          <span class="note">A sample transcript loads when you pick a deal. You can edit it.</span>
         </div>
+
+        <div id="suggestedTactics" class="suggestions"></div>
 
         <div class="toggle-row">
           <span class="label" id="memoryLabel">Memory: OFF</span>
@@ -358,7 +377,7 @@
           <span id="outcomeLoading" class="spinner" style="display:none;"></span>
           <span id="outcomeError" class="err" style="display:none;"></span>
         </div>
-        <div id="outcomeResult" class="note"></div>
+        <div id="outcomeMessage" class="note"></div>
       </div>
     </div>
 
@@ -406,12 +425,17 @@
 
     const API = window.location.origin;
 
+    // The two security demo deals. They are listed first and D01 is the default.
+    const DEMO_DEALS = ["D01", "D02"];
+
     const state = {
       deals: [],
       ranking: [],
       playbookRecall: null,
       noMemory: false,
       dealsLoaded: false,
+      suggestions: [],
+      transcriptSeq: 0,
       briefInFlight: false,
       outcomeInFlight: false,
       askInFlight: false,
@@ -520,9 +544,25 @@
 
     // ---- deals ----
 
+    function sortDeals(deals) {
+      return deals.slice().sort((a, b) => {
+        const ai = DEMO_DEALS.indexOf(a.deal_id);
+        const bi = DEMO_DEALS.indexOf(b.deal_id);
+        if (ai !== -1 && bi !== -1) return ai - bi;
+        if (ai !== -1) return -1;
+        if (bi !== -1) return 1;
+        return a.deal_id.localeCompare(b.deal_id);
+      });
+    }
+
+    function dealLabel(d) {
+      const demo = DEMO_DEALS.includes(d.deal_id) ? " — security demo" : "";
+      return `${d.deal_id} — ${d.company} (${d.stage})${demo}`;
+    }
+
     async function loadDeals() {
       try {
-        const deals = await fetchJson(API + "/deals");
+        const deals = sortDeals(await fetchJson(API + "/deals"));
         state.deals = deals;
         state.dealsLoaded = true;
         const sel = el("dealSelect");
@@ -530,7 +570,7 @@
         deals.forEach((d) => {
           const opt = document.createElement("option");
           opt.value = d.deal_id;
-          opt.textContent = `${d.deal_id} — ${d.company} (${d.stage})`;
+          opt.textContent = dealLabel(d);
           sel.appendChild(opt);
         });
         if (deals.length === 0) {
@@ -538,13 +578,110 @@
           opt.value = "";
           opt.textContent = "(no deals)";
           sel.appendChild(opt);
+        } else {
+          const demo = deals.find((d) => DEMO_DEALS.includes(d.deal_id));
+          sel.value = demo ? demo.deal_id : deals[0].deal_id;
+          await loadTranscript(sel.value);
         }
-        refreshTab2();
+        renderRisks();
+        loadPlaybook();
         setStatus("connected");
       } catch (e) {
         state.dealsLoaded = false;
         setStatus("deals failed: " + e.message, true);
       }
+    }
+
+    async function loadTranscript(dealId) {
+      if (!dealId) return;
+      const seq = ++state.transcriptSeq;
+      el("transcript").value = "";
+      el("buyerRole").value = "";
+      try {
+        const data = await fetchJson(
+          API + "/deals/" + encodeURIComponent(dealId) + "/transcript"
+        );
+        if (seq !== state.transcriptSeq) return;
+        el("transcript").value = data.transcript || "";
+        el("buyerRole").value = data.buyer_role || "";
+        el("outcomeDealId").value = dealId;
+        state.suggestions = data.suggestions || [];
+        renderSuggestions();
+      } catch (e) {
+        if (seq !== state.transcriptSeq) return;
+        setStatus("transcript failed: " + e.message, true);
+      }
+    }
+
+    el("dealSelect").addEventListener("change", () => {
+      loadTranscript(el("dealSelect").value);
+    });
+
+    async function loadPlaybook() {
+      try {
+        const res = await fetchJson(API + "/playbook");
+        state.ranking = res.ranking || [];
+        state.playbookRecall = res.playbook_recall || null;
+        state.noMemory = !!res.no_memory;
+        el("tacticsNoMemory").style.display = state.noMemory ? "" : "none";
+        renderTactics();
+      } catch (e) {
+        const list = el("tacticsList");
+        list.innerHTML = "";
+        const li = document.createElement("li");
+        li.className = "empty";
+        li.textContent = "Could not load tactics: " + e.message;
+        list.appendChild(li);
+      }
+    }
+
+    function fillOutcome(s) {
+      el("outcomeSuggestionId").value = s.suggestion_id || "";
+      el("outcomeDealId").value = s.deal_id || el("dealSelect").value || "";
+      if (s.objection_type) el("outcomeObjection").value = s.objection_type;
+      if (s.tactic_id) el("outcomeTactic").value = s.tactic_id;
+      if (s.used !== undefined) el("outcomeUsed").value = s.used ? "true" : "false";
+      const form = document.querySelector(".outcome-form");
+      if (form) form.scrollIntoView({ behavior: "smooth", block: "center" });
+      el("outcomeResult").focus();
+      setStatus("Outcome form filled for " + (s.suggestion_id || s.tactic_id || "suggestion"));
+    }
+
+    function logOutcomeButton(s) {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "btn secondary";
+      btn.textContent = "Log outcome";
+      btn.addEventListener("click", () => fillOutcome(s));
+      return btn;
+    }
+
+    function renderSuggestions() {
+      const box = el("suggestedTactics");
+      box.innerHTML = "";
+      if (!state.suggestions || !state.suggestions.length) return;
+
+      const head = document.createElement("h3");
+      head.textContent = "Suggested tactics for this deal";
+      box.appendChild(head);
+      const ul = document.createElement("ul");
+      state.suggestions.forEach((s) => {
+        const li = document.createElement("li");
+        const text = document.createElement("span");
+        text.className = "sug-text";
+        text.textContent = `${s.suggestion_id}: ${s.objection_type} → ${s.tactic_id}`;
+        li.appendChild(text);
+        li.appendChild(
+          logOutcomeButton({
+            suggestion_id: s.suggestion_id,
+            deal_id: s.deal_id || el("dealSelect").value,
+            objection_type: s.objection_type,
+            tactic_id: s.tactic_id,
+          })
+        );
+        ul.appendChild(li);
+      });
+      box.appendChild(ul);
     }
 
     // ---- brief ----
@@ -553,9 +690,19 @@
       if (state.briefInFlight) return;
       state.briefInFlight = true;
       el("briefBtn").disabled = true;
+      el("briefBtn").textContent = "Generating…";
       loading(true, el("briefLoading"));
       clearErr("briefError");
-      hide(el("briefResult"));
+
+      // Show a loading state in the result area right under the button.
+      const out = el("briefResult");
+      out.innerHTML = "";
+      const wait = document.createElement("div");
+      wait.className = "note";
+      wait.textContent = "Building the brief. This can take up to 2 minutes…";
+      out.appendChild(wait);
+      show(out);
+      out.scrollIntoView({ behavior: "smooth", block: "nearest" });
 
       try {
         const body = {
@@ -573,24 +720,36 @@
         state.ranking = res.ranking || [];
         state.playbookRecall = res.playbook_recall || null;
         state.noMemory = !!res.no_memory;
+        state.suggestions = res.suggestions || state.suggestions || [];
 
         el("tacticsNoMemory").style.display = state.noMemory ? "" : "none";
         renderBrief(res);
+        renderSuggestions();
         refreshTab2();
         hide(el("briefLoading"));
       } catch (e) {
-        errEl("briefError", "Brief failed: " + e.message);
+        const msg = "Brief failed: " + e.message;
+        errEl("briefError", msg);
+        out.innerHTML = "";
+        const note = document.createElement("div");
+        note.className = "err";
+        note.textContent = msg;
+        out.appendChild(note);
+        show(out);
         hide(el("briefLoading"));
         setStatus("brief error", true);
       } finally {
         el("briefBtn").disabled = false;
+        el("briefBtn").textContent = "Generate brief";
         state.briefInFlight = false;
+        el("briefResult").scrollIntoView({ behavior: "smooth", block: "nearest" });
       }
     });
 
     function renderBrief(res) {
       const out = el("briefResult");
       out.innerHTML = "";
+      show(out);
 
       if (res.no_memory) {
         const note = document.createElement("div");
@@ -604,6 +763,7 @@
         note.className = "err";
         note.textContent = res.error || "Brief was not returned.";
         out.appendChild(note);
+        out.scrollIntoView({ behavior: "smooth", block: "nearest" });
         return;
       }
 
@@ -663,6 +823,21 @@
           const why = document.createElement("div");
           why.textContent = "Why it matters: " + (r.why_it_matters || "(not given)");
           d.appendChild(why);
+
+          const matched = (res.suggestions || []).find(
+            (s) => s.objection_type === r.objection_type && s.tactic_id === r.tactic_id
+          );
+          const actions = document.createElement("div");
+          actions.style.marginTop = "6px";
+          actions.appendChild(
+            logOutcomeButton({
+              suggestion_id: matched ? matched.suggestion_id : "",
+              deal_id: b.deal_id || el("dealSelect").value,
+              objection_type: r.objection_type,
+              tactic_id: r.tactic_id,
+            })
+          );
+          d.appendChild(actions);
           block.appendChild(d);
         });
         card.appendChild(block);
@@ -690,6 +865,7 @@
       card.appendChild(mode);
 
       out.appendChild(card);
+      out.scrollIntoView({ behavior: "smooth", block: "nearest" });
     }
 
     // ---- outcome ----
@@ -700,7 +876,8 @@
       el("outcomeBtn").disabled = true;
       loading(true, el("outcomeLoading"));
       clearErr("outcomeError");
-      hide(el("outcomeResult"));
+      hide(el("outcomeMessage"));
+      el("outcomeMessage").innerHTML = "";
 
       try {
         const body = {
@@ -725,7 +902,9 @@
         msg.className = "ok";
         const syncedText = res.synced ? "synced to Hindsight." : "saved to SQLite; Hindsight sync will retry later.";
         msg.textContent = "Outcome logged — " + syncedText;
-        el("outcomeResult").appendChild(msg);
+        el("outcomeMessage").appendChild(msg);
+        show(el("outcomeMessage"));
+        loadPlaybook();
         hide(el("outcomeLoading"));
       } catch (e) {
         errEl("outcomeError", "Outcome failed: " + e.message);

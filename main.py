@@ -5,6 +5,7 @@ Endpoints:
 - POST /brief            pre-call brief (memory on/off)
 - POST /outcome          log outcome to SQLite + Hindsight, update ranking
 - GET  /deals            list deals
+- GET  /deals/{id}/transcript  latest call transcript + suggestions
 - GET  /playbook         ranking + playbook-outcomes context
 - POST /ask              Hindsight reflect on playbook-outcomes
 - GET  /risks            at-risk deals
@@ -61,6 +62,7 @@ class BriefResponse(BaseModel):
     ranking: list[dict[str, Any]]
     playbook_recall: list[dict[str, Any]] | None
     no_memory: bool = False
+    suggestions: list[dict[str, Any]] = Field(default_factory=list)
 
 
 class OutcomeRequest(BaseModel):
@@ -221,6 +223,7 @@ def post_brief(req: BriefRequest) -> BriefResponse:
         ranking=ranking,
         playbook_recall=playbook_recall,
         no_memory=no_memory,
+        suggestions=open_objections,
     )
 
 
@@ -300,6 +303,32 @@ def post_outcome(req: OutcomeRequest) -> OutcomeResponse:
 def get_deals() -> list[dict[str, Any]]:
     with db.get_conn() as conn:
         return db.list_deals(conn)
+
+
+@app.get("/deals/{deal_id}/transcript")
+def get_deal_transcript(deal_id: str) -> dict[str, Any]:
+    with db.get_conn() as conn:
+        deal = db.get_deal(conn, deal_id)
+        if not deal:
+            raise HTTPException(status_code=404, detail=f"deal {deal_id!r} not found")
+        calls = db.list_calls(conn, deal_id)
+        suggestions = db.list_suggestions(conn, deal_id)
+    latest = calls[-1] if calls else None
+    return {
+        "deal_id": deal_id,
+        "transcript": latest["transcript"] if latest else "",
+        "buyer_role": latest["buyer_role"] if latest else "",
+        "suggestions": [
+            {
+                "suggestion_id": s["suggestion_id"],
+                "deal_id": s["deal_id"],
+                "objection_type": s["objection_type"],
+                "tactic_id": s["tactic_id"],
+                "rebuttal": s.get("rebuttal", ""),
+            }
+            for s in suggestions
+        ],
+    }
 
 
 # ---------------------------------------------------------------------------
