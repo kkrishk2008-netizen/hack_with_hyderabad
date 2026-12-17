@@ -1,6 +1,7 @@
 """FastAPI app for the Deal Intelligence Agent.
 
 Endpoints:
+- GET  /                web UI (index.html)
 - POST /brief            pre-call brief (memory on/off)
 - POST /outcome          log outcome to SQLite + Hindsight, update ranking
 - GET  /deals            list deals
@@ -15,10 +16,12 @@ If Hindsight is unreachable, /brief (memory on) and /ask are labelled
 from __future__ import annotations
 
 import datetime
+from pathlib import Path
 from typing import Any
 
 from dotenv import load_dotenv
 from fastapi import FastAPI, HTTPException
+from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 
 import db
@@ -29,6 +32,13 @@ import prompts
 load_dotenv()
 
 app = FastAPI(title="Deal Intelligence Agent")
+
+BASE_DIR = Path(__file__).resolve().parent
+
+
+@app.get("/")
+def get_index() -> FileResponse:
+    return FileResponse(BASE_DIR / "index.html")
 
 
 # ---------------------------------------------------------------------------
