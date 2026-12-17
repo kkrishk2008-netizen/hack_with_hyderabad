@@ -1022,7 +1022,14 @@
       el("askBtn").disabled = true;
       loading(true, el("askLoading"));
       clearErr("askError");
-      hide(el("askResult"));
+
+      const out = el("askResult");
+      out.innerHTML = "";
+      const wait = document.createElement("div");
+      wait.className = "note";
+      wait.textContent = "Asking the playbook…";
+      out.appendChild(wait);
+      show(out);
 
       try {
         const res = await fetchJson(API + "/ask", {
@@ -1034,18 +1041,14 @@
         state.noMemory = !!res.no_memory;
         el("tacticsNoMemory").style.display = state.noMemory ? "" : "none";
 
+        out.innerHTML = "";
         if (!res.answer) {
-          if (res.no_memory) {
-            const note = document.createElement("div");
-            note.className = "note";
-            note.textContent = "Memory unavailable; playbook reflect could not run.";
-            el("askResult").appendChild(note);
-          } else {
-            const note = document.createElement("div");
-            note.className = "note";
-            note.textContent = res.error || "No answer returned.";
-            el("askResult").appendChild(note);
-          }
+          const note = document.createElement("div");
+          note.className = "err";
+          note.textContent = res.no_memory
+            ? "Memory unavailable; playbook reflect could not run."
+            : res.error || "No answer returned.";
+          out.appendChild(note);
         } else {
           const card = document.createElement("div");
           card.className = "brief";
@@ -1053,10 +1056,12 @@
           h3.textContent = "Playbook answer";
           card.appendChild(h3);
           const p = document.createElement("p");
+          p.style.whiteSpace = "pre-wrap";
           p.textContent = res.answer;
           card.appendChild(p);
-          el("askResult").appendChild(card);
+          out.appendChild(card);
         }
+        show(out);
 
         if (res.error && !res.no_memory) {
           errEl("askError", res.error);
@@ -1065,8 +1070,15 @@
         }
 
         hide(el("askLoading"));
+        out.scrollIntoView({ behavior: "smooth", block: "nearest" });
       } catch (e) {
         errEl("askError", "Ask failed: " + e.message);
+        out.innerHTML = "";
+        const note = document.createElement("div");
+        note.className = "err";
+        note.textContent = "Ask failed: " + e.message;
+        out.appendChild(note);
+        show(out);
         hide(el("askLoading"));
         setStatus("ask error", true);
       } finally {
