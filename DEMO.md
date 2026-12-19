@@ -1,114 +1,94 @@
-# 3-Minute Demo Script
+# 60-Second Demo Script
 
-Demo deals used:
-
-- **D01 — Meridian Bank** (negotiation, $85,000): CISO Daniel raises a
-  `security` objection. Open suggestion: `soc2_case_study`.
-- **D02 — Cedar Health** (negotiation, $78,000): CISO Owen raises a `security`
-  objection. Open suggestion: `sandbox_poc`.
+Deal: **D01 — Meridian Bank** (negotiation, $85,000). CISO raises a `security`
+objection. Open suggestion: `soc2_case_study` (currently #1 with 3 of 3).
 
 ## Before the demo (not timed)
 
 ```bash
-.venv/bin/python reset.py            # full reset: SQLite + Hindsight
-.venv/bin/python main.py             # server on http://127.0.0.1:8000
+# Windows (Git Bash)
+.venv/Scripts/python.exe reset.py      # full reset: SQLite + Hindsight
+.venv/Scripts/python.exe main.py       # server on http://127.0.0.1:8000
+
+# macOS / Linux
+.venv/bin/python reset.py
+.venv/bin/python main.py
 ```
 
-Open `index.html` (or use `curl` on the API).
+Open `http://127.0.0.1:8000/` in the browser. Keep the **Tactics & Playbook**
+and **Memory & Learning** tabs closed until the script calls for them.
 
-## 0:00–0:30 — Show the starting ranking
+## 0:00–0:10 — The problem
 
-Open the **Tactics & Playbook** tab.
+Open **Pre-Call Brief**. Say:
 
-- `soc2_case_study` is #1: **3 of 3** (100%).
-- `pilot_offer` is #2: **4 of 5** (80%).
-- `sandbox_poc` is #3: **2 of 3** (67%).
-- `exec_sponsor` and `competitor_battlecard` carry the **thin evidence** badge
-  (1 of 2 each).
+"A sales rep walks into a renewal call and forgets why the last security
+objection failed. A normal chatbot answers from general training data. It
+does not know this deal's history. This agent does."
 
-Say: "SQLite counts every outcome. Hindsight holds the stories behind them."
+## 0:10–0:25 — Interaction 1: the agent remembers
 
-## 0:30–1:10 — Brief for D01, memory off and on
+D01 is already selected and its transcript is filled in. Turn **Memory ON**.
+Press **Generate brief**.
 
-In **Pre-Call Brief**:
+Point at the result:
 
-1. Pick **D01 — Meridian Bank (negotiation)**.
-2. Buyer role: `CISO`.
-3. Paste the transcript:
+- **Call #3 saved to SQLite and remembered in Hindsight.**
+- **Evidence used** lists recalled memories from `deal-D01` and
+  `playbook-outcomes`, plus the live SQLite ranking.
+- The brief recommends a tactic and shows its sample size.
 
-   > Daniel (CISO): Before we go further I need evidence on encryption,
-   > access controls and incident response. Price is fine, but security is the
-   > blocker for our board.
+## 0:25–0:45 — Log the outcome, ranking changes
 
-4. Generate with **Memory: OFF**. Point out: the brief recommends
-   `soc2_case_study` for the `security` objection, and Evidence used is empty.
-5. Turn **Memory: ON** and generate again. Point out the new section:
-   recalled memories from `deal-D01` and from `playbook-outcomes`, listed in
-   **Evidence used** and sent to the brief.
+In the brief, press **Log outcome** on the rebuttal, set **Result = lost** and
+**Used = yes**, note:
 
-## 1:10–1:40 — Log a failed outcome for D01
+> CISO rejected the SOC 2 summary and asked for a sandbox POC before approving
 
-In **2. Log an outcome**:
+Press **Log outcome**. Say:
 
-- Suggestion ID: `s-D01-open`
-- Deal ID: `D01`
-- Objection type: `security`
-- Tactic ID: `soc2_case_study`
-- Used?: `Yes`
-- Result: `lost`
-- Note: `CISO rejected the SOC 2 summary and asked for a sandbox POC before approving`
+"SQLite is the source of truth. One logged loss changes the ranking."
 
-Press **Log outcome**. The message confirms it is saved to SQLite and synced
-to Hindsight.
+Open **Tactics & Playbook**:
 
-## 1:40–2:20 — Ranking changes, then brief for D02
+- `pilot_offer` is now #1: **4 of 5 (80%)**.
+- `soc2_case_study` dropped to #2: **3 of 4 (75%)**, with the failure reason
+  shown under **Known issues**.
+- **Recalled from Hindsight** shows the playbook memories.
 
-Switch to **Tactics & Playbook**:
+## 0:45–0:55 — Interaction 2: the agent learns
 
-- `pilot_offer` is now #1: **4 of 5** (80%).
-- `soc2_case_study` dropped to #2: **3 of 4** (75%), with the failure reason
-  shown as a known issue.
+Open **Memory & Learning**. Show:
 
-Say: "One logged loss changed the ranking. The count is from SQLite; the
-memory of why it failed is in Hindsight."
+- Stats: calls saved, outcomes logged, pending sync, top tactic.
+- **Deal memory in SQLite**: Call #3 with an **in Hindsight** badge, open and
+  logged suggestions, the new outcome.
+- **Recalled from Hindsight**: fresh memory text from `deal-D01` and
+  `playbook-outcomes` that includes the new failure reason.
 
-Back in **Pre-Call Brief**:
+Switch back to **Pre-Call Brief**, pick **D02 — Cedar Health**, **Memory ON**,
+and generate. The evidence now includes the updated ranking (`pilot_offer`
+4 of 5 above `soc2_case_study` 3 of 4) and the new D01 failure memory, so the
+brief steers away from repeating the failed `soc2_case_study` move for a
+similar security objection.
 
-1. Pick **D02 — Cedar Health (negotiation)**.
-2. Buyer role: `CISO`.
-3. Paste the transcript:
+## 0:55–1:00 — Close
 
-   > Owen (CISO): We cannot send patient data to a vendor without a security
-   > review. Show me how your platform isolates tenant data and handles audit
-   > logging.
+"Chatbots forget. This agent retains every call and outcome to Hindsight,
+recalls memory on each brief, and reflects on the playbook when asked. You
+can watch it learn in the Memory tab."
 
-4. Keep **Memory: ON** and generate. Point out that the evidence lists the
-   updated SQLite ranking: `pilot_offer` 4 of 5 is now ahead of
-   `soc2_case_study` 3 of 4. The brief focuses on `sandbox_poc` for D02.
+## Backup: Ask the Playbook
 
-## 2:20–2:50 — Ask the playbook and show at-risk deals
-
-In **Ask the Playbook**:
+In **Tactics & Playbook**, ask:
 
 > What works when the CISO raises a security objection?
 
-Press **Ask**. Point out the answer: it cites `soc2_case_study`, `sandbox_poc`,
-and real deals such as Harbor Freight Co (D06) and Copperfield Insurance (D15),
-and mentions the new D01 failure.
+Press **Ask**. The answer cites `soc2_case_study`, `sandbox_poc`, real deals
+(D06, D10, D15), and the new D01 failure.
 
-Scroll to **At-risk deals** (or `GET /risks`):
+## At-risk deals (optional)
 
-- **D01 — Meridian Bank**: unresolved integration objection; unresolved
-  security objection.
-- **D02 — Cedar Health**: unresolved integration objection; unresolved
-  security objection.
-- **D04 — Bluewave Retail**: no contact for 18 days.
-- **D05 — Nimbus Analytics**: competitor mentioned: Clari.
-- **D09 — Lumen Telecom**: no contact for 20 days; competitor mentioned: Gong.
-- 9 deals total.
-
-## 2:50–3:00 — Close
-
-"SQLite gives deterministic counts and rules. Hindsight gives the memory:
-retain on every call and outcome, recall on every brief, and reflect on every
-question. The brief changes when the evidence changes."
+Scroll to **At-risk deals**. The seed starts with 9 flagged deals: D01, D02,
+D04 (no contact 18 days), D05 (Clari), D08, D09 (no contact 20 days, Gong),
+D14, D16, D17.

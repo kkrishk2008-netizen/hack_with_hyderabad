@@ -1,24 +1,29 @@
 """FastAPI app for the Deal Intelligence Agent.
 
 Endpoints:
-- GET  /                web UI (index.html)
-- POST /brief            pre-call brief (memory on/off)
-- POST /outcome          log outcome to SQLite + Hindsight, update ranking
-- GET  /deals            list deals
-- GET  /deals/{id}/transcript  latest call transcript + suggestions
-- GET  /playbook         ranking + playbook-outcomes context
-- POST /ask              Hindsight reflect on playbook-outcomes
-- GET  /risks            at-risk deals
+- GET  /                       web UI (index.html)
+- POST /brief                  pre-call brief (memory on/off); saves new calls and suggestions
+- POST /outcome                log outcome to SQLite + Hindsight, update ranking
+- GET  /deals                  list deals
+- GET  /deals/{id}/transcript  latest call transcript + open suggestions
+- GET  /playbook               ranking + playbook-outcomes recall
+- POST /ask                    Hindsight reflect on playbook-outcomes
+- GET  /risks                  at-risk deals
+- GET  /memory/{deal_id}       what SQLite and Hindsight remember about a deal
+- GET  /stats                  small dashboard counts
+- POST /sync/retry             retain unsynced calls and outcomes to Hindsight
 
-If Hindsight is unreachable, /brief (memory on) and /ask are labelled
-"no memory" and still return the SQLite-only parts of the answer.
+SQLite is written first. Each SQLite connection commits and closes before any
+Hindsight or Groq network call. If Hindsight is unreachable, /brief (memory
+on), /ask and /memory are labelled "no memory" and the SQLite parts still work.
 """
 
 from __future__ import annotations
 
 import datetime
+import logging
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 from dotenv import load_dotenv
 from fastapi import FastAPI, HTTPException
@@ -28,13 +33,29 @@ from pydantic import BaseModel, Field
 import db
 import llm
 import memory
-import prompts
 
 load_dotenv()
+
+logging.basicConfig(
+    level=logging.INFO,
+    format="%(asctime)s %(levelname)s %(name)s %(message)s",
+)
+logger = logging.getLogger("deal_agent")
 
 app = FastAPI(title="Deal Intelligence Agent")
 
 BASE_DIR = Path(__file__).resolve().parent
+
+ObjectionType = Literal["price", "security", "integration", "timing", "competitor"]
+TacticId = Literal[
+    "pilot_offer",
+    "soc2_case_study",
+    "roi_breakdown",
+    "sandbox_poc",
+    "exec_sponsor",
+    "competitor_battlecard",
+]
+ResultType = Literal["advanced", "stalled", "won", "lost"]
 
 
 @app.get("/")
@@ -48,8 +69,8 @@ def get_index() -> FileResponse:
 
 
 class BriefRequest(BaseModel):
-    deal_id: str
-    transcript: str
+    deal_id: str = Field(min_length=1)
+    transcript: str = Field(min_length=1)
     memory_on: bool = False
     buyer_role: str = ""
 
@@ -61,17 +82,19 @@ class BriefResponse(BaseModel):
     evidence_used: list[str]
     ranking: list[dict[str, Any]]
     playbook_recall: list[dict[str, Any]] | None
+    deal_recall: list[dict[str, Any]] | None = None
+    saved_call: dict[str, Any] | None = None
     no_memory: bool = False
     suggestions: list[dict[str, Any]] = Field(default_factory=list)
 
 
 class OutcomeRequest(BaseModel):
-    suggestion_id: str
-    deal_id: str
-    objection_type: str
-    tactic_id: str
+    suggestion_id: str = Field(min_length=1)
+    deal_id: str = Field(min_length=1)
+    objection_type: ObjectionType
+    tactic_id: TacticId
     used: bool
-    result: str
+    result: ResultType
     note: str = ""
 
 
@@ -101,10 +124,6 @@ class SyncRetryResponse(BaseModel):
 # ---------------------------------------------------------------------------
 
 
-def _closed(stage: str) -> bool:
-    return stage.strip().lower().replace(" ", "_") in db.CLOSED_STAGES
-
-
 def _objection_counts(conn) -> dict[str, dict[str, Any]]:
     ranked = db.get_ranked_tactics(conn)
     return {
@@ -124,6 +143,13 @@ def _ranking(conn, objection_type: str | None = None) -> list[dict[str, Any]]:
     return db.get_ranked_tactics(conn, objection_type)
 
 
+def _log_recall(label: str, ok: bool, data: Any) -> None:
+    if ok:
+        logger.info("%s recall returned %d item(s)", label, len(data or []))
+    else:
+        logger.warning("%s recall failed: %s", label, data)
+
+
 # ---------------------------------------------------------------------------
 # POST /brief
 # ---------------------------------------------------------------------------
@@ -131,12 +157,21 @@ def _ranking(conn, objection_type: str | None = None) -> list[dict[str, Any]]:
 
 @app.post("/brief", response_model=BriefResponse)
 def post_brief(req: BriefRequest) -> BriefResponse:
-    with db.get_conn() as conn:
-        deal = db.get_deal(conn, req.deal_id)
-        if not deal:
-            raise HTTPException(status_code=404, detail=f"deal {req.deal_id!r} not found")
+    deal_id = req.deal_id.strip()
+    transcript = req.transcript.strip()
+    buyer_role = req.buyer_role.strip()
+    if not deal_id:
+        raise HTTPException(status_code=422, detail="deal_id must be non-empty")
+    if not transcript:
+        raise HTTPException(status_code=422, detail="transcript must be non-empty")
 
-        open_suggestions = db.list_suggestions(conn, req.deal_id)
+    with db.get_conn() as conn:
+        deal = db.get_deal(conn, deal_id)
+        if not deal:
+            raise HTTPException(status_code=404, detail=f"deal {deal_id!r} not found")
+
+        open_suggestions = db.list_open_suggestions(conn, deal_id)
+        calls = db.list_calls(conn, deal_id)
         open_objections = [
             {
                 "suggestion_id": s["suggestion_id"],
@@ -151,44 +186,54 @@ def post_brief(req: BriefRequest) -> BriefResponse:
         objection_counts = _objection_counts(conn)
     # Connection is committed and closed before any memory/LLM network call.
 
+    latest_call = calls[-1] if calls else None
+    role = buyer_role or (latest_call or {}).get("buyer_role", "") or "Buyer"
     evidence_used: list[str] = []
+    deal_recall: list[dict[str, Any]] | None = None
     playbook_recall: list[dict[str, Any]] | None = None
     no_memory = False
     memory_mode = "off"
 
     if req.memory_on:
         memory_mode = "on"
-        ok, data = memory.recall_deal_context(
-            req.deal_id,
-            "similar security objections and how they were resolved or not",
-            max_tokens=1024,
+        deal_query = (
+            f"{deal['company']} deal {deal_id}. Buyer role: {role}. "
+            f"Past objections, outcomes and what the rep should try. "
+            f"Latest call: {transcript[:500]}"
         )
+        ok, data = memory.recall_deal_context(deal_id, deal_query, max_tokens=1024)
+        _log_recall(f"deal-{deal_id}", ok, data)
         if not ok:
             no_memory = True
-            evidence_used.append(f"hindsight recall failed: {data}")
+            evidence_used.append(f"hindsight deal recall failed: {data}")
         else:
-            deal_context = data
-            for item in deal_context:
-                evidence_used.append(item.get("text", "").strip())
-            evidence_used.append("recall: similar deal memories from SQLite + Hindsight")
-            playbook_recall = deal_context
+            deal_recall = data
+            for item in data:
+                text = item.get("text", "").strip()
+                if text:
+                    evidence_used.append(text)
+            evidence_used.append(
+                f"recall: {len(data)} similar deal memory item(s) from Hindsight bank deal-{deal_id}"
+            )
 
-        ok, data = memory.recall_playbook(
-            "what tactics worked or failed on similar objections",
-            max_tokens=1024,
+        playbook_query = (
+            f"Tactics that worked or failed for objections like this call. "
+            f"Buyer role: {role}. Call: {transcript[:500]}"
         )
+        ok, data = memory.recall_playbook(playbook_query, max_tokens=1024)
+        _log_recall("playbook-outcomes", ok, data)
         if not ok:
             no_memory = True
             evidence_used.append(f"hindsight playbook recall failed: {data}")
         else:
-            playbook_items = data
-            evidence_used.append("recall: playbook-outcomes from Hindsight")
-            for item in playbook_items[:5]:
+            playbook_recall = data
+            evidence_used.append(
+                f"recall: {len(data)} playbook outcome memory item(s) from Hindsight"
+            )
+            for item in data[:5]:
                 text = item.get("text", "").strip()
                 if text:
                     evidence_used.append(text)
-            if not playbook_recall:
-                playbook_recall = playbook_items
 
         for item in ranking:
             rate = item.get("success_rate")
@@ -202,7 +247,7 @@ def post_brief(req: BriefRequest) -> BriefResponse:
 
     success, brief_or_err = llm.build_brief(
         deal=deal,
-        transcript=req.transcript,
+        transcript=transcript,
         open_objections=open_objections,
         playbook=ranking,
         objection_counts=objection_counts,
@@ -214,6 +259,29 @@ def post_brief(req: BriefRequest) -> BriefResponse:
     else:
         error = brief_or_err
         brief = None
+        logger.warning("brief failed for %s: %s", deal_id, error)
+
+    saved_call: dict[str, Any] | None = None
+    suggestions_out = open_objections
+    if success and brief_or_err is not None:
+        saved_call = _save_brief_call(
+            deal=deal,
+            transcript=transcript,
+            buyer_role=buyer_role,
+            latest_call=latest_call,
+            brief=brief_or_err,
+        )
+        with db.get_conn() as conn:
+            open_suggestions = db.list_open_suggestions(conn, deal_id)
+        suggestions_out = [
+            {
+                "suggestion_id": s["suggestion_id"],
+                "objection_type": s["objection_type"],
+                "tactic_id": s["tactic_id"],
+                "rebuttal": s.get("rebuttal", ""),
+            }
+            for s in open_suggestions
+        ]
 
     return BriefResponse(
         brief=brief,
@@ -222,9 +290,109 @@ def post_brief(req: BriefRequest) -> BriefResponse:
         evidence_used=evidence_used,
         ranking=ranking,
         playbook_recall=playbook_recall,
+        deal_recall=deal_recall,
+        saved_call=saved_call,
         no_memory=no_memory,
-        suggestions=open_objections,
+        suggestions=suggestions_out,
     )
+
+
+def _save_brief_call(
+    deal: dict[str, Any],
+    transcript: str,
+    buyer_role: str,
+    latest_call: dict[str, Any] | None,
+    brief: Any,
+) -> dict[str, Any]:
+    """Persist a new call (and its suggested rebuttals), then retain it.
+
+    A call is saved only when the transcript differs from the latest saved
+    call, so repeated demo clicks do not create duplicates. The call is always
+    stored in SQLite first; Hindsight retain failure leaves synced = 0 for
+    POST /sync/retry.
+    """
+    deal_id = deal["deal_id"]
+
+    if latest_call and (latest_call.get("transcript") or "").strip() == transcript:
+        return {
+            "call_id": latest_call["call_id"],
+            "call_number": latest_call["call_number"],
+            "duplicate": True,
+            "synced": bool(latest_call.get("synced")),
+            "objections": latest_call.get("objections", []),
+            "suggestions_created": 0,
+        }
+
+    objections: list[str] = []
+    for item in getattr(brief, "objections", []) or []:
+        value = getattr(item, "objection_type", "")
+        if value in db.OBJECTION_TYPES and value not in objections:
+            objections.append(value)
+
+    created_ids: list[str] = []
+    with db.get_conn() as conn:
+        number = db.next_call_number(conn, deal_id)
+        call_id = f"{deal_id}-call-{number}"
+        db.add_call(
+            conn,
+            call_id=call_id,
+            deal_id=deal_id,
+            call_number=number,
+            transcript=transcript,
+            objections=objections,
+            synced=False,
+            buyer_role=buyer_role or (latest_call or {}).get("buyer_role", "") or "",
+        )
+        for index, section in enumerate(getattr(brief, "rebuttals", []) or [], start=1):
+            objection_type = getattr(section, "objection_type", "")
+            tactic_id = getattr(section, "tactic_id", "")
+            if objection_type not in db.OBJECTION_TYPES:
+                logger.warning("skip suggestion with bad objection %r", objection_type)
+                continue
+            if tactic_id not in db.TACTIC_IDS:
+                logger.warning("skip suggestion with bad tactic %r", tactic_id)
+                continue
+            suggestion_id = f"s-{call_id}-{index}"
+            db.add_suggestion(
+                conn,
+                suggestion_id=suggestion_id,
+                deal_id=deal_id,
+                objection_type=objection_type,
+                tactic_id=tactic_id,
+                rebuttal=getattr(section, "rebuttal", "") or "",
+                call_id=call_id,
+                synced=False,
+            )
+            created_ids.append(suggestion_id)
+        call = db.get_call(conn, call_id)
+
+    retained = False
+    retain_error: str | None = None
+    if call is not None:
+        try:
+            ok, data = memory.retain_call(call, deal)
+        except Exception as exc:  # noqa: BLE001 - memory must never break brief
+            ok, data = False, f"{type(exc).__name__}: {exc}"
+        if ok:
+            retained = True
+            with db.get_conn() as conn:
+                db.mark_synced(conn, "calls", call_id)
+            logger.info("call %s saved and retained to Hindsight", call_id)
+        else:
+            retain_error = str(data)
+            logger.warning("call %s saved; Hindsight retain failed: %s", call_id, data)
+
+    saved: dict[str, Any] = {
+        "call_id": call_id,
+        "call_number": number,
+        "duplicate": False,
+        "synced": retained,
+        "objections": objections,
+        "suggestions_created": len(created_ids),
+    }
+    if retain_error:
+        saved["retain_error"] = retain_error
+    return saved
 
 
 # ---------------------------------------------------------------------------
@@ -238,6 +406,20 @@ def post_outcome(req: OutcomeRequest) -> OutcomeResponse:
         deal = db.get_deal(conn, req.deal_id)
         if not deal:
             raise HTTPException(status_code=404, detail=f"deal {req.deal_id!r} not found")
+
+        suggestion = db.get_suggestion(conn, req.suggestion_id)
+        if not suggestion:
+            raise HTTPException(
+                status_code=404, detail=f"suggestion {req.suggestion_id!r} not found"
+            )
+        if suggestion["deal_id"] != req.deal_id:
+            raise HTTPException(
+                status_code=400,
+                detail=(
+                    f"suggestion {req.suggestion_id!r} belongs to deal "
+                    f"{suggestion['deal_id']!r}, not {req.deal_id!r}"
+                ),
+            )
 
         db.log_outcome(
             conn,
@@ -255,10 +437,9 @@ def post_outcome(req: OutcomeRequest) -> OutcomeResponse:
         if not outcome:
             raise HTTPException(status_code=500, detail="outcome not written to SQLite")
 
-        suggestion = db.get_suggestion(conn, req.suggestion_id)
         call = (
             db.get_call(conn, suggestion["call_id"])
-            if suggestion and suggestion.get("call_id")
+            if suggestion.get("call_id")
             else None
         )
         buyer_role = (call or {}).get("buyer_role", "") or ""
@@ -276,12 +457,15 @@ def post_outcome(req: OutcomeRequest) -> OutcomeResponse:
         if not ok:
             synced = False
             error = f"hindsight retain failed: {data}"
+            logger.warning("outcome %s saved; retain failed: %s", req.suggestion_id, data)
         else:
             with db.get_conn() as conn:
                 db.mark_synced(conn, "outcomes", outcome["suggestion_id"])
+            logger.info("outcome %s retained to Hindsight", req.suggestion_id)
     except Exception as exc:  # noqa: BLE001 - top level handler
         synced = False
         error = f"hindsight retain error: {exc}"
+        logger.warning("outcome %s saved; retain error: %s", req.suggestion_id, exc)
 
     outcome["synced"] = synced
     with db.get_conn() as conn:
@@ -312,10 +496,12 @@ def get_deal_transcript(deal_id: str) -> dict[str, Any]:
         if not deal:
             raise HTTPException(status_code=404, detail=f"deal {deal_id!r} not found")
         calls = db.list_calls(conn, deal_id)
-        suggestions = db.list_suggestions(conn, deal_id)
+        suggestions = db.list_open_suggestions(conn, deal_id)
     latest = calls[-1] if calls else None
     return {
         "deal_id": deal_id,
+        "call_id": latest["call_id"] if latest else "",
+        "call_number": latest["call_number"] if latest else 0,
         "transcript": latest["transcript"] if latest else "",
         "buyer_role": latest["buyer_role"] if latest else "",
         "suggestions": [
@@ -337,30 +523,38 @@ def get_deal_transcript(deal_id: str) -> dict[str, Any]:
 
 
 @app.get("/playbook")
-def get_playbook() -> dict[str, Any]:
+def get_playbook(objection_type: str | None = None) -> dict[str, Any]:
+    if objection_type is not None and objection_type not in db.OBJECTION_TYPES:
+        raise HTTPException(
+            status_code=422,
+            detail=f"objection_type must be one of {db.OBJECTION_TYPES}",
+        )
+
     with db.get_conn() as conn:
-        ranking = _ranking(conn)
+        ranking = _ranking(conn, objection_type)
     playbook_recall: list[dict[str, Any]] | None = None
     no_memory = False
+    query = "summary of which tactics worked or failed by objection type"
+    if objection_type:
+        query = f"which tactics worked or failed on {objection_type} objections"
 
     try:
-        ok, data = memory.recall_playbook(
-            "summary of which tactics worked or failed by objection type",
-            max_tokens=1024,
-        )
+        ok, data = memory.recall_playbook(query, max_tokens=1024)
         if not ok:
             no_memory = True
-            playbook_recall = None
+            logger.warning("playbook recall failed: %s", data)
         else:
             playbook_recall = data
     except Exception as exc:  # noqa: BLE001
         no_memory = True
+        logger.warning("playbook recall error: %s", exc)
         playbook_recall = None
 
     return {
         "ranking": ranking,
         "playbook_recall": playbook_recall,
         "no_memory": no_memory,
+        "objection_type": objection_type,
     }
 
 
@@ -371,7 +565,8 @@ def get_playbook() -> dict[str, Any]:
 
 @app.post("/ask", response_model=AskResponse)
 def post_ask(req: AskRequest) -> AskResponse:
-    if not req.query.strip():
+    query = req.query.strip()
+    if not query:
         raise HTTPException(status_code=400, detail="query must be non-empty")
 
     answer: str | None = None
@@ -379,15 +574,17 @@ def post_ask(req: AskRequest) -> AskResponse:
     no_memory = False
 
     try:
-        ok, data = memory.reflect_playbook(req.query, budget="low")
+        ok, data = memory.reflect_playbook(query, budget="low")
         if not ok:
             no_memory = True
             error = f"hindsight reflect failed: {data}"
+            logger.warning("ask reflect failed: %s", data)
         else:
             answer = data.get("text", "")
     except Exception as exc:  # noqa: BLE001
         no_memory = True
         error = f"hindsight reflect error: {exc}"
+        logger.warning("ask reflect error: %s", exc)
 
     return AskResponse(answer=answer, error=error, no_memory=no_memory)
 
@@ -405,13 +602,131 @@ def get_risks() -> list[dict[str, Any]]:
 
 
 # ---------------------------------------------------------------------------
+# GET /memory/{deal_id}
+# ---------------------------------------------------------------------------
+
+
+@app.get("/memory/{deal_id}")
+def get_deal_memory(deal_id: str) -> dict[str, Any]:
+    """Show what the app remembers about a deal: SQLite rows + Hindsight recall."""
+    with db.get_conn() as conn:
+        deal = db.get_deal(conn, deal_id)
+        if not deal:
+            raise HTTPException(status_code=404, detail=f"deal {deal_id!r} not found")
+        calls = db.list_calls(conn, deal_id)
+        suggestions = db.list_suggestions(conn, deal_id)
+        outcomes = db.list_outcomes(conn, deal_id)
+        pending = sum(1 for c in calls if not c["synced"]) + sum(
+            1 for o in outcomes if not o["synced"]
+        )
+
+    outcome_by_suggestion = {o["suggestion_id"]: o for o in outcomes}
+    suggestions_out = []
+    for s in suggestions:
+        outcome = outcome_by_suggestion.get(s["suggestion_id"])
+        suggestions_out.append(
+            {
+                "suggestion_id": s["suggestion_id"],
+                "objection_type": s["objection_type"],
+                "tactic_id": s["tactic_id"],
+                "rebuttal": s.get("rebuttal", ""),
+                "timestamp": s.get("timestamp", ""),
+                "has_outcome": outcome is not None,
+                "used": outcome["used"] if outcome else None,
+                "result": outcome["result"] if outcome else None,
+                "note": outcome["note"] if outcome else "",
+                "synced": outcome["synced"] if outcome else False,
+            }
+        )
+
+    objection_types: list[str] = []
+    for s in suggestions:
+        if s["objection_type"] not in objection_types:
+            objection_types.append(s["objection_type"])
+
+    deal_query = (
+        f"Everything remembered about {deal['company']} deal {deal_id}: "
+        "buyer roles, objections, suggested tactics, outcomes and reasons."
+    )
+    playbook_query = (
+        f"Outcomes of tactics used on {', '.join(objection_types) or 'any'} objections"
+    )
+    deal_recall: list[dict[str, Any]] | None = None
+    playbook_recall: list[dict[str, Any]] | None = None
+    errors: list[str] = []
+    try:
+        ok, data = memory.recall_deal_context(deal_id, deal_query, max_tokens=1024)
+        if ok:
+            deal_recall = data
+        else:
+            errors.append(f"deal recall failed: {data}")
+    except Exception as exc:  # noqa: BLE001
+        errors.append(f"deal recall error: {exc}")
+
+    try:
+        ok, data = memory.recall_playbook(playbook_query, max_tokens=1024)
+        if ok:
+            playbook_recall = data
+        else:
+            errors.append(f"playbook recall failed: {data}")
+    except Exception as exc:  # noqa: BLE001
+        errors.append(f"playbook recall error: {exc}")
+
+    return {
+        "deal": deal,
+        "calls": [
+            {
+                "call_id": c["call_id"],
+                "call_number": c["call_number"],
+                "buyer_role": c["buyer_role"],
+                "timestamp": c["timestamp"],
+                "transcript": c["transcript"],
+                "objections": c["objections"],
+                "synced": c["synced"],
+            }
+            for c in calls
+        ],
+        "suggestions": suggestions_out,
+        "outcomes": outcomes,
+        "pending_sync": pending,
+        "deal_recall": deal_recall,
+        "playbook_recall": playbook_recall,
+        "no_memory": bool(errors),
+        "errors": errors,
+    }
+
+
+# ---------------------------------------------------------------------------
+# GET /stats
+# ---------------------------------------------------------------------------
+
+
+@app.get("/stats")
+def get_stats() -> dict[str, Any]:
+    with db.get_conn() as conn:
+        stats = db.get_stats(conn)
+        ranking = db.get_ranked_tactics(conn)
+        now = datetime.datetime.now(datetime.timezone.utc)
+        stats["at_risk"] = len(db.get_at_risk_deals(conn, now=now))
+    top = ranking[0] if ranking else None
+    stats["top_tactic"] = top["tactic_id"] if top else None
+    stats["top_tactic_label"] = top["sample_label"] if top else None
+    return stats
+
+
+# ---------------------------------------------------------------------------
 # POST /sync/retry
 # ---------------------------------------------------------------------------
 
 
 @app.post("/sync/retry", response_model=SyncRetryResponse)
 def post_sync_retry() -> SyncRetryResponse:
-    return SyncRetryResponse(summary=memory.sync_pending(progress=print))
+    summary = memory.sync_pending(progress=logger.info)
+    if summary.get("ok"):
+        logger.info("sync retry complete: %s", summary)
+    else:
+        logger.warning("sync retry incomplete: %s", summary)
+    return SyncRetryResponse(summary=summary)
 
 
 # ---------------------------------------------------------------------------

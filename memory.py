@@ -6,6 +6,7 @@ layer only: counts, rankings and risk flags always come from SQLite.
 
 import asyncio
 import os
+import time
 from typing import Any
 
 from dotenv import load_dotenv
@@ -162,13 +163,32 @@ def _shape_results(response: Any) -> list[dict[str, str]]:
     return shaped
 
 
-def recall(bank_id: str, query: str, max_tokens: int = 1024) -> tuple[bool, Any]:
+def recall(
+    bank_id: str,
+    query: str,
+    max_tokens: int = 1024,
+    attempts: int = 2,
+    retry_delay: float = 0.8,
+) -> tuple[bool, Any]:
+    """Recall from a bank. Retries once when the result set is empty.
+
+    Hindsight can return no results right after a fresh retain while the
+    memory is still being indexed. One short retry hides that lag.
+    """
     client, error = _make_client()
     if client is None:
         return False, error
     try:
-        response = client.recall(bank_id=bank_id, query=query, max_tokens=max_tokens)
-        return True, _shape_results(response)
+        results: list[dict[str, str]] = []
+        for attempt in range(1, max(1, attempts) + 1):
+            response = client.recall(
+                bank_id=bank_id, query=query, max_tokens=max_tokens
+            )
+            results = _shape_results(response)
+            if results or attempt == attempts:
+                break
+            time.sleep(retry_delay)
+        return True, results
     except Exception as exc:
         return False, _err(exc)
     finally:

@@ -262,6 +262,14 @@ def get_call(conn: sqlite3.Connection, call_id: str) -> dict | None:
     return _call_dict(row) if row else None
 
 
+def next_call_number(conn: sqlite3.Connection, deal_id: str) -> int:
+    row = conn.execute(
+        "SELECT COALESCE(MAX(call_number), 0) FROM calls WHERE deal_id = ?",
+        (deal_id,),
+    ).fetchone()
+    return int(row[0]) + 1
+
+
 def list_calls(conn: sqlite3.Connection, deal_id: str | None = None) -> list[dict]:
     if deal_id is None:
         rows = conn.execute(
@@ -335,6 +343,22 @@ def list_suggestions(
             "SELECT * FROM suggestions WHERE deal_id = ? ORDER BY timestamp ASC, suggestion_id ASC",
             (deal_id,),
         ).fetchall()
+    return [_suggestion_dict(row) for row in rows]
+
+
+def list_open_suggestions(
+    conn: sqlite3.Connection, deal_id: str
+) -> list[dict]:
+    """Suggestions for a deal that do not have a logged outcome yet."""
+    rows = conn.execute(
+        """
+        SELECT s.* FROM suggestions s
+        LEFT JOIN outcomes o ON o.suggestion_id = s.suggestion_id
+        WHERE s.deal_id = ? AND o.suggestion_id IS NULL
+        ORDER BY s.timestamp ASC, s.suggestion_id ASC
+        """,
+        (deal_id,),
+    ).fetchall()
     return [_suggestion_dict(row) for row in rows]
 
 
@@ -580,3 +604,20 @@ def count_unsynced(conn: sqlite3.Connection) -> int:
         conn.execute(f"SELECT COUNT(*) FROM {table} WHERE synced = 0").fetchone()[0]
         for table in SYNC_TABLES
     )
+
+
+def get_stats(conn: sqlite3.Connection) -> dict[str, int]:
+    """Small counts used by the dashboard and the memory inspector."""
+    return {
+        "deals": conn.execute("SELECT COUNT(*) FROM deals").fetchone()[0],
+        "calls": conn.execute("SELECT COUNT(*) FROM calls").fetchone()[0],
+        "suggestions": conn.execute("SELECT COUNT(*) FROM suggestions").fetchone()[0],
+        "outcomes": conn.execute("SELECT COUNT(*) FROM outcomes").fetchone()[0],
+        "synced_calls": conn.execute(
+            "SELECT COUNT(*) FROM calls WHERE synced = 1"
+        ).fetchone()[0],
+        "synced_outcomes": conn.execute(
+            "SELECT COUNT(*) FROM outcomes WHERE synced = 1"
+        ).fetchone()[0],
+        "pending_sync": count_unsynced(conn),
+    }

@@ -267,6 +267,80 @@
       background: #fff;
     }
     .suggestions .sug-text { flex: 1; font-size: 13px; }
+
+    /* ---- Memory & Learning tab and polish ---- */
+    header { align-items: center; }
+    header h1 { letter-spacing: -0.2px; }
+    #status {
+      margin-left: auto;
+      font-size: 12px;
+      padding: 2px 10px;
+      border-radius: 999px;
+      background: var(--accent-soft);
+      color: var(--accent);
+    }
+    #status.bad { background: #fef2f2; color: var(--bad); }
+    .tabs { flex-wrap: wrap; }
+    .stats {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+      gap: 10px;
+      margin: 10px 0 12px 0;
+    }
+    .stat {
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 10px 12px;
+      background: var(--panel);
+    }
+    .stat .num { font-size: 20px; font-weight: 700; }
+    .stat .lbl { font-size: 12px; color: var(--muted); }
+    .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+    .timeline { list-style: none; padding: 0; margin: 6px 0 0 0; }
+    .timeline li {
+      border-left: 3px solid var(--border);
+      padding: 6px 10px;
+      margin: 6px 0;
+      background: #fff;
+      border-radius: 0 6px 6px 0;
+    }
+    .timeline .meta { font-size: 11px; color: var(--muted); margin: 2px 0; }
+    .timeline .snippet { font-size: 12px; color: var(--muted); margin-top: 2px; }
+    .memory-card {
+      border: 1px solid #c7d2fe;
+      background: var(--accent-soft);
+      border-radius: 6px;
+      padding: 8px 10px;
+      margin: 6px 0;
+      font-size: 13px;
+    }
+    .memory-card .doc { font-size: 11px; color: var(--muted); margin-top: 2px; }
+    .pill {
+      display: inline-block;
+      font-size: 11px;
+      padding: 1px 7px;
+      border-radius: 999px;
+      border: 1px solid var(--border);
+      color: var(--muted);
+      background: #fff;
+      margin-left: 4px;
+    }
+    .pill.ok { color: var(--ok); border-color: #bbf7d0; background: #f0fdf4; }
+    .pill.warn { color: var(--warn); border-color: #fde68a; background: #fffbeb; }
+    .pill.bad { color: var(--bad); border-color: #fecaca; background: #fef2f2; }
+    .saved-call {
+      background: #f0fdf4;
+      border: 1px solid #bbf7d0;
+      border-radius: 6px;
+      padding: 8px 10px;
+      margin: 8px 0;
+      font-size: 12px;
+      color: var(--ok);
+    }
+    .saved-call.warn { background: #fffbeb; border-color: #fde68a; color: var(--warn); }
+    @media (max-width: 760px) {
+      .cards, .grid2, .fields { grid-template-columns: 1fr; }
+    }
   </style>
 </head>
 <body>
@@ -279,6 +353,7 @@
     <div class="tabs">
       <div class="tab active" data-tab="tab1">Pre-Call Brief</div>
       <div class="tab" data-tab="tab2">Tactics &amp; Playbook</div>
+      <div class="tab" data-tab="tab3">Memory &amp; Learning</div>
     </div>
 
     <div id="tab1" class="panel active">
@@ -313,6 +388,7 @@
           <span id="briefLoading" class="spinner" style="display:none;"></span>
           <span id="briefError" class="err" style="display:none;"></span>
         </div>
+        <p class="note" style="margin-top:6px;">A new transcript is saved as a call and remembered in Hindsight. Recalled memories are shown under Evidence used.</p>
 
         <div id="briefResult"></div>
       </div>
@@ -391,6 +467,10 @@
               <span id="tacticsNoMemory" class="badge" style="display:none;">no memory</span>
             </div>
             <ul id="tacticsList"></ul>
+            <div class="section">
+              <h3>Recalled from Hindsight (playbook-outcomes)</h3>
+              <div id="playbookMemories"><span class="empty">No memory loaded yet.</span></div>
+            </div>
           </div>
           <div class="card">
             <h3>Ask the Playbook</h3>
@@ -415,6 +495,36 @@
             <span id="risksNoMemory" class="badge" style="display:none;">no memory</span>
           </div>
           <ul id="risksList"></ul>
+        </div>
+      </div>
+    </div>
+
+    <div id="tab3" class="panel">
+      <div class="section">
+        <h2>Memory &amp; Learning</h2>
+        <p class="note">Every call and outcome is saved to SQLite first, then retained to Hindsight. Generate briefs or log outcomes, then reload this view to see what the agent remembers and how the ranking changes.</p>
+        <div id="statsGrid" class="stats"></div>
+        <div class="row">
+          <button id="syncBtn" class="btn secondary">Sync pending memories</button>
+          <span id="syncLoading" class="spinner" style="display:none;"></span>
+          <span id="syncMessage" class="note"></span>
+        </div>
+      </div>
+
+      <div class="section">
+        <div class="row" style="justify-content:space-between;">
+          <h2 style="margin:0;">What the agent remembers</h2>
+          <select id="memDealSelect" class="select" style="max-width:340px;"></select>
+        </div>
+        <div class="grid2" style="margin-top:12px;">
+          <div class="card">
+            <h3>Deal memory in SQLite (source of truth)</h3>
+            <div id="memTimeline"></div>
+          </div>
+          <div class="card">
+            <h3>Recalled from Hindsight</h3>
+            <div id="memRecall"></div>
+          </div>
         </div>
       </div>
     </div>
@@ -520,6 +630,11 @@
         tab.classList.add("active");
         document.querySelectorAll(".panel").forEach((p) => p.classList.remove("active"));
         el(target).classList.add("active");
+        if (target === "tab2") loadPlaybook();
+        if (target === "tab3") {
+          loadStats();
+          loadMemoryData();
+        }
       });
     });
 
@@ -585,6 +700,9 @@
         }
         renderRisks();
         loadPlaybook();
+        fillMemoryDeals();
+        loadStats();
+        loadMemoryData();
         setStatus("connected");
       } catch (e) {
         state.dealsLoaded = false;
@@ -614,7 +732,13 @@
     }
 
     el("dealSelect").addEventListener("change", () => {
-      loadTranscript(el("dealSelect").value);
+      const dealId = el("dealSelect").value;
+      loadTranscript(dealId);
+      const memSel = el("memDealSelect");
+      if (memSel) {
+        memSel.value = dealId;
+        loadMemoryData();
+      }
     });
 
     async function loadPlaybook() {
@@ -625,6 +749,7 @@
         state.noMemory = !!res.no_memory;
         el("tacticsNoMemory").style.display = state.noMemory ? "" : "none";
         renderTactics();
+        renderPlaybookMemories();
       } catch (e) {
         const list = el("tacticsList");
         list.innerHTML = "";
@@ -648,6 +773,7 @@
     }
 
     function logOutcomeButton(s) {
+      if (!s || !s.suggestion_id) return null;
       const btn = document.createElement("button");
       btn.type = "button";
       btn.className = "btn secondary";
@@ -726,6 +852,8 @@
         renderBrief(res);
         renderSuggestions();
         refreshTab2();
+        loadStats();
+        loadMemoryData();
         hide(el("briefLoading"));
       } catch (e) {
         const msg = "Brief failed: " + e.message;
@@ -827,20 +955,28 @@
           const matched = (res.suggestions || []).find(
             (s) => s.objection_type === r.objection_type && s.tactic_id === r.tactic_id
           );
-          const actions = document.createElement("div");
-          actions.style.marginTop = "6px";
-          actions.appendChild(
-            logOutcomeButton({
-              suggestion_id: matched ? matched.suggestion_id : "",
-              deal_id: b.deal_id || el("dealSelect").value,
-              objection_type: r.objection_type,
-              tactic_id: r.tactic_id,
-            })
-          );
-          d.appendChild(actions);
+          if (matched) {
+            const actions = document.createElement("div");
+            actions.style.marginTop = "6px";
+            actions.appendChild(logOutcomeButton(matched));
+            d.appendChild(actions);
+          }
           block.appendChild(d);
         });
         card.appendChild(block);
+      }
+
+      if (res.saved_call) {
+        const sc = document.createElement("div");
+        sc.className = "saved-call" + (res.saved_call.synced || res.saved_call.duplicate ? "" : " warn");
+        if (res.saved_call.duplicate) {
+          sc.textContent = `Call #${res.saved_call.call_number} is already saved. No duplicate was created.`;
+        } else if (res.saved_call.synced) {
+          sc.textContent = `Call #${res.saved_call.call_number} saved to SQLite and remembered in Hindsight. ${res.saved_call.suggestions_created} suggestion(s) ready to log.`;
+        } else {
+          sc.textContent = `Call #${res.saved_call.call_number} saved to SQLite. Hindsight retain failed, so it stays pending for the sync retry.`;
+        }
+        card.appendChild(sc);
       }
 
       if (res.evidence_used && res.evidence_used.length) {
@@ -858,6 +994,12 @@
         ev.appendChild(ul);
         card.appendChild(ev);
       }
+
+      const recalls = document.createElement("div");
+      recalls.className = "section";
+      appendRecallCards(recalls, "Recalled deal memories", res.deal_recall);
+      appendRecallCards(recalls, "Recalled playbook memories", res.playbook_recall);
+      if (recalls.childNodes.length) card.appendChild(recalls);
 
       const mode = document.createElement("p");
       mode.className = "note";
@@ -905,6 +1047,8 @@
         el("outcomeMessage").appendChild(msg);
         show(el("outcomeMessage"));
         loadPlaybook();
+        loadStats();
+        loadMemoryData();
         hide(el("outcomeLoading"));
       } catch (e) {
         errEl("outcomeError", "Outcome failed: " + e.message);
@@ -1084,6 +1228,225 @@
       } finally {
         el("askBtn").disabled = false;
         state.askInFlight = false;
+      }
+    });
+
+    // ---- memory & learning ----
+
+    function appendRecallCards(container, title, items) {
+      if (!items) return;
+      const h = document.createElement("h3");
+      h.textContent = title;
+      container.appendChild(h);
+      if (!items.length) {
+        const p = document.createElement("p");
+        p.className = "note";
+        p.textContent = "No memories recalled.";
+        container.appendChild(p);
+        return;
+      }
+      items.forEach((m) => {
+        const d = document.createElement("div");
+        d.className = "memory-card";
+        const t = document.createElement("div");
+        t.textContent = m.text || "(empty memory)";
+        d.appendChild(t);
+        if (m.document_id) {
+          const doc = document.createElement("div");
+          doc.className = "doc";
+          doc.textContent = "memory id: " + m.document_id;
+          d.appendChild(doc);
+        }
+        container.appendChild(d);
+      });
+    }
+
+    function renderPlaybookMemories() {
+      const box = el("playbookMemories");
+      box.innerHTML = "";
+      if (state.noMemory) {
+        const p = document.createElement("p");
+        p.className = "note";
+        p.textContent = "Hindsight memory unavailable. SQLite ranking is still shown.";
+        box.appendChild(p);
+        return;
+      }
+      if (!state.playbookRecall || !state.playbookRecall.length) {
+        const p = document.createElement("p");
+        p.className = "note";
+        p.textContent = "No playbook memories recalled yet.";
+        box.appendChild(p);
+        return;
+      }
+      appendRecallCards(box, "Playbook outcome memories", state.playbookRecall);
+    }
+
+    function fillMemoryDeals() {
+      const sel = el("memDealSelect");
+      sel.innerHTML = "";
+      state.deals.forEach((d) => {
+        const opt = document.createElement("option");
+        opt.value = d.deal_id;
+        opt.textContent = dealLabel(d);
+        sel.appendChild(opt);
+      });
+      const current = el("dealSelect").value;
+      if (current) sel.value = current;
+    }
+
+    el("memDealSelect").addEventListener("change", () => loadMemoryData());
+
+    async function loadStats() {
+      const grid = el("statsGrid");
+      try {
+        const s = await fetchJson(API + "/stats");
+        grid.innerHTML = "";
+        const cards = [
+          [s.deals, "deals"],
+          [s.calls, "calls saved"],
+          [s.outcomes, "outcomes logged"],
+          [s.pending_sync, "pending Hindsight sync"],
+          [s.at_risk, "at-risk deals"],
+          [s.top_tactic_label || "—", "top tactic" + (s.top_tactic ? ": " + s.top_tactic : "")],
+        ];
+        cards.forEach(([num, lbl]) => {
+          const div = document.createElement("div");
+          div.className = "stat";
+          const n = document.createElement("div");
+          n.className = "num";
+          n.textContent = num == null ? "—" : String(num);
+          const l = document.createElement("div");
+          l.className = "lbl";
+          l.textContent = lbl;
+          div.appendChild(n);
+          div.appendChild(l);
+          grid.appendChild(div);
+        });
+      } catch (e) {
+        grid.innerHTML = "";
+        const p = document.createElement("p");
+        p.className = "err";
+        p.textContent = "Stats unavailable: " + e.message;
+        grid.appendChild(p);
+      }
+    }
+
+    function pill(text, cls) {
+      const s = document.createElement("span");
+      s.className = "pill" + (cls ? " " + cls : "");
+      s.textContent = text;
+      return s;
+    }
+
+    async function loadMemoryData() {
+      const dealId = el("memDealSelect").value;
+      const timeline = el("memTimeline");
+      const recall = el("memRecall");
+      if (!dealId) return;
+      try {
+        const data = await fetchJson(API + "/memory/" + encodeURIComponent(dealId));
+        timeline.innerHTML = "";
+        recall.innerHTML = "";
+
+        const callsTitle = document.createElement("h3");
+        callsTitle.textContent = "Calls";
+        timeline.appendChild(callsTitle);
+        const callList = document.createElement("ul");
+        callList.className = "timeline";
+        (data.calls || []).forEach((c) => {
+          const li = document.createElement("li");
+          const head = document.createElement("div");
+          head.textContent = `Call #${c.call_number} — ${c.buyer_role || "Buyer"} `;
+          head.appendChild(pill(c.synced ? "in Hindsight" : "pending sync", c.synced ? "ok" : "warn"));
+          li.appendChild(head);
+          const meta = document.createElement("div");
+          meta.className = "meta";
+          meta.textContent = `${c.timestamp} · objections: ${(c.objections || []).join(", ") || "none"}`;
+          li.appendChild(meta);
+          const snip = document.createElement("div");
+          snip.className = "snippet";
+          snip.textContent = (c.transcript || "").slice(0, 160) + ((c.transcript || "").length > 160 ? "…" : "");
+          li.appendChild(snip);
+          callList.appendChild(li);
+        });
+        if (!(data.calls || []).length) {
+          const li = document.createElement("li");
+          li.className = "empty";
+          li.textContent = "No calls saved for this deal yet.";
+          callList.appendChild(li);
+        }
+        timeline.appendChild(callList);
+
+        const sugTitle = document.createElement("h3");
+        sugTitle.textContent = "Suggestions and outcomes";
+        timeline.appendChild(sugTitle);
+        const sugList = document.createElement("ul");
+        sugList.className = "timeline";
+        (data.suggestions || []).forEach((s) => {
+          const li = document.createElement("li");
+          const head = document.createElement("div");
+          head.textContent = `${s.objection_type} → ${s.tactic_id}`;
+          if (s.has_outcome) {
+            head.appendChild(pill(`${s.result}${s.used ? "" : " (not used)"}`, s.result === "won" || s.result === "advanced" ? "ok" : "bad"));
+          } else {
+            head.appendChild(pill("open", "warn"));
+          }
+          li.appendChild(head);
+          const meta = document.createElement("div");
+          meta.className = "meta";
+          meta.textContent = s.suggestion_id + (s.note ? " · " + s.note : "");
+          li.appendChild(meta);
+          sugList.appendChild(li);
+        });
+        if (!(data.suggestions || []).length) {
+          const li = document.createElement("li");
+          li.className = "empty";
+          li.textContent = "No suggestions recorded yet.";
+          sugList.appendChild(li);
+        }
+        timeline.appendChild(sugList);
+
+        if (data.no_memory) {
+          const p = document.createElement("p");
+          p.className = "note";
+          p.textContent = "Hindsight memory unavailable. " + (data.errors || []).join(" | ");
+          recall.appendChild(p);
+        } else {
+          appendRecallCards(recall, `Deal bank deal-${dealId}`, data.deal_recall);
+          appendRecallCards(recall, "Playbook bank playbook-outcomes", data.playbook_recall);
+        }
+      } catch (e) {
+        timeline.innerHTML = "";
+        recall.innerHTML = "";
+        const p = document.createElement("p");
+        p.className = "err";
+        p.textContent = "Memory view unavailable: " + e.message;
+        recall.appendChild(p);
+      }
+    }
+
+    el("syncBtn").addEventListener("click", async () => {
+      el("syncBtn").disabled = true;
+      loading(true, el("syncLoading"));
+      setText(el("syncMessage"), "Syncing pending calls and outcomes to Hindsight…");
+      try {
+        const res = await fetchJson(API + "/sync/retry", { method: "POST" });
+        const s = res.summary || {};
+        let text;
+        if (s.ok) {
+          text = `Done. Synced ${s.calls_synced} call(s) and ${s.outcomes_synced} outcome(s). Pending: ${s.pending}.`;
+        } else {
+          text = `Partial sync. Synced ${s.calls_synced || 0} call(s) and ${s.outcomes_synced || 0} outcome(s). Pending: ${s.pending}. ${s.error || ""}`;
+        }
+        setText(el("syncMessage"), text);
+        loadStats();
+        loadPlaybook();
+        loadMemoryData();
+      } catch (e) {
+        setText(el("syncMessage"), "Sync failed: " + e.message);
+      } finally {
+        el("syncBtn").disabled = false;
+        loading(false, el("syncLoading"));
       }
     });
 
