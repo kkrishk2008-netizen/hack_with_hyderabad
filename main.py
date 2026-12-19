@@ -11,6 +11,8 @@ Endpoints:
 - GET  /risks                  at-risk deals
 - GET  /memory/{deal_id}       what SQLite and Hindsight remember about a deal
 - GET  /stats                  small dashboard counts
+- GET  /activity               recent SQLite calls and outcomes across all deals
+- GET  /memory/search          search stored SQLite memories (calls + outcomes)
 - POST /sync/retry             retain unsynced calls and outcomes to Hindsight
 
 SQLite is written first. Each SQLite connection commits and closes before any
@@ -28,6 +30,7 @@ from typing import Any, Literal
 from dotenv import load_dotenv
 from fastapi import FastAPI, HTTPException
 from fastapi.responses import FileResponse
+from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 import db
@@ -45,6 +48,9 @@ logger = logging.getLogger("deal_agent")
 app = FastAPI(title="Deal Intelligence Agent")
 
 BASE_DIR = Path(__file__).resolve().parent
+STATIC_DIR = BASE_DIR / "static"
+if STATIC_DIR.is_dir():
+    app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
 
 ObjectionType = Literal["price", "security", "integration", "timing", "competitor"]
 TacticId = Literal[
@@ -602,6 +608,90 @@ def get_risks() -> list[dict[str, Any]]:
 
 
 # ---------------------------------------------------------------------------
+# GET /memory/search
+# ---------------------------------------------------------------------------
+
+
+@app.get("/memory/search")
+def search_memory(q: str = "", limit: int = 20) -> list[dict[str, Any]]:
+    """Search real stored memory rows (SQLite calls and outcomes)."""
+    query = q.strip().lower()
+    if not query:
+        return []
+    limit = max(1, min(limit, 100))
+    with db.get_conn() as conn:
+        deals = {d["deal_id"]: d for d in db.list_deals(conn)}
+        calls = db.list_calls(conn)
+        outcomes = db.list_outcomes(conn)
+
+    results: list[dict[str, Any]] = []
+    for c in calls:
+        deal = deals.get(c["deal_id"], {})
+        company = deal.get("company", c["deal_id"])
+        objections = c.get("objections") or []
+        haystack = " ".join(
+            [
+                c.get("transcript") or "",
+                c.get("buyer_role") or "",
+                " ".join(objections),
+                company,
+                c["deal_id"],
+            ]
+        ).lower()
+        if query not in haystack:
+            continue
+        transcript = (c.get("transcript") or "").strip()
+        pos = transcript.lower().find(query)
+        start = max(0, pos - 60) if pos >= 0 else 0
+        snippet = transcript[start : start + 220]
+        if start > 0:
+            snippet = "…" + snippet
+        if start + 220 < len(transcript):
+            snippet += "…"
+        results.append(
+            {
+                "kind": "call",
+                "deal_id": c["deal_id"],
+                "company": company,
+                "timestamp": c["timestamp"],
+                "title": f"Call #{c['call_number']} · {c.get('buyer_role') or 'Buyer'}",
+                "snippet": snippet or c.get("transcript", ""),
+                "meta": "objections: " + (", ".join(objections) or "none"),
+                "synced": c["synced"],
+            }
+        )
+    for o in outcomes:
+        deal = deals.get(o["deal_id"], {})
+        company = deal.get("company", o["deal_id"])
+        haystack = " ".join(
+            [
+                o.get("note") or "",
+                o["objection_type"],
+                o["tactic_id"],
+                o["result"],
+                company,
+                o["deal_id"],
+            ]
+        ).lower()
+        if query not in haystack:
+            continue
+        results.append(
+            {
+                "kind": "outcome",
+                "deal_id": o["deal_id"],
+                "company": company,
+                "timestamp": o["timestamp"],
+                "title": f"{o['tactic_id']} on {o['objection_type']} — {o['result']}",
+                "snippet": (o.get("note") or "No note recorded."),
+                "meta": f"used: {'yes' if o['used'] else 'no'} · suggestion {o['suggestion_id']}",
+                "synced": o["synced"],
+            }
+        )
+    results.sort(key=lambda r: (r["timestamp"], r["kind"]), reverse=True)
+    return results[:limit]
+
+
+# ---------------------------------------------------------------------------
 # GET /memory/{deal_id}
 # ---------------------------------------------------------------------------
 
@@ -712,6 +802,62 @@ def get_stats() -> dict[str, Any]:
     stats["top_tactic"] = top["tactic_id"] if top else None
     stats["top_tactic_label"] = top["sample_label"] if top else None
     return stats
+
+
+# ---------------------------------------------------------------------------
+# GET /activity
+# ---------------------------------------------------------------------------
+
+
+@app.get("/activity")
+def get_activity(limit: int = 20) -> list[dict[str, Any]]:
+    """Recent calls and outcomes across all deals, from SQLite only."""
+    limit = max(1, min(limit, 100))
+    with db.get_conn() as conn:
+        deals = {d["deal_id"]: d for d in db.list_deals(conn)}
+        calls = db.list_calls(conn)
+        outcomes = db.list_outcomes(conn)
+
+    events: list[dict[str, Any]] = []
+    for c in calls:
+        deal = deals.get(c["deal_id"], {})
+        company = deal.get("company", c["deal_id"])
+        objections = c.get("objections") or []
+        detail = f"{c.get('buyer_role') or 'Buyer'} call"
+        if objections:
+            detail += f" · objections: {', '.join(objections)}"
+        events.append(
+            {
+                "kind": "call",
+                "timestamp": c["timestamp"],
+                "deal_id": c["deal_id"],
+                "company": company,
+                "title": f"Call #{c['call_number']} saved",
+                "detail": detail,
+                "synced": c["synced"],
+            }
+        )
+    for o in outcomes:
+        deal = deals.get(o["deal_id"], {})
+        company = deal.get("company", o["deal_id"])
+        detail = f"{o['objection_type']} objection · used: {'yes' if o['used'] else 'no'}"
+        if o.get("note"):
+            detail += f" · {o['note']}"
+        events.append(
+            {
+                "kind": "outcome",
+                "timestamp": o["timestamp"],
+                "deal_id": o["deal_id"],
+                "company": company,
+                "tactic_id": o["tactic_id"],
+                "result": o["result"],
+                "title": f"Outcome logged: {o['tactic_id']} — {o['result']}",
+                "detail": detail,
+                "synced": o["synced"],
+            }
+        )
+    events.sort(key=lambda e: (e["timestamp"], e["kind"]), reverse=True)
+    return events[:limit]
 
 
 # ---------------------------------------------------------------------------

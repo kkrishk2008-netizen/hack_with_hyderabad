@@ -12,8 +12,8 @@ and flags deals that need attention.
 - **Groq** (`openai/gpt-oss-120b`) writes the pre-call brief from SQLite facts
   and Hindsight recall.
 
-The UI has three tabs: **Pre-Call Brief**, **Tactics & Playbook**, and
-**Memory & Learning**.
+The UI has five views: **Overview** (dashboard), **Pre-Call Brief**,
+**Playbook**, **Memory**, and **Ask Agent** (chat).
 
 ## Requirements
 
@@ -93,7 +93,11 @@ Hindsight. It prints progress per deal and per retained item.
 | `seed.py` | 18 demo deals (D01–D18). Splits `seed_sqlite()` from `retain_to_hindsight()`. |
 | `reset.py` | Full reset with `--db-only`. |
 | `smoke_test.py` | Key check for Hindsight and Groq. |
-| `index.html` | Three-tab UI: pre-call brief + outcome form; tactics, ask, risks; memory and learning. |
+| `index.html` | UI shell: sidebar, views, outcome modal, confirm dialog. |
+| `static/css/app.css` | UI styles and responsive layout. |
+| `static/js/api.js` | Fetch client for the API. |
+| `static/js/ui.js` | Shared UI helpers: icons, toasts, modals, formatting. |
+| `static/js/app.js` | View logic: overview, brief, playbook, memory, chat. |
 | `tests/test_app.py` | Offline test suite (SQLite, API, mocked Hindsight and Groq). |
 | `DEMO.md` | 60-second demo script. |
 
@@ -143,6 +147,8 @@ Hindsight. It prints progress per deal and per retained item.
 | `GET` | `/risks` | At-risk deals with reasons. |
 | `GET` | `/memory/{deal_id}` | SQLite calls, suggestions, outcomes, plus Hindsight recall for the deal and playbook. |
 | `GET` | `/stats` | Dashboard counts, top tactic, at-risk count, pending sync. |
+| `GET` | `/activity` | Recent SQLite calls and outcomes across all deals. |
+| `GET` | `/memory/search?q=` | Search stored SQLite memories (calls and outcomes). |
 | `POST` | `/sync/retry` | Retain unsynced calls and outcomes to Hindsight. |
 
 Validation errors return `422`. Missing deals or suggestions return `404`.

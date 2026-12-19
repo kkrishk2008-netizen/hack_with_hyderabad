@@ -3,1456 +3,412 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="description" content="Deal Intelligence Agent — an AI sales agent with persistent Hindsight memory.">
   <title>Deal Intelligence Agent</title>
-  <style>
-    :root {
-      --bg: #f6f7f9;
-      --panel: #ffffff;
-      --border: #e2e6ec;
-      --text: #1c2330;
-      --muted: #5b6573;
-      --accent: #2563eb;
-      --accent-soft: #eef2ff;
-      --bad: #b91c1c;
-      --warn: #b45309;
-      --ok: #15803d;
-      --thin: #b45309;
-    }
-
-    * { box-sizing: border-box; }
-
-    body {
-      margin: 0;
-      background: var(--bg);
-      color: var(--text);
-      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
-      font-size: 14px;
-      line-height: 1.5;
-    }
-
-    .wrap {
-      max-width: 1100px;
-      margin: 0 auto;
-      padding: 20px;
-    }
-
-    header {
-      display: flex;
-      align-items: baseline;
-      gap: 12px;
-      margin-bottom: 16px;
-    }
-
-    header h1 { margin: 0; font-size: 18px; }
-    header .sub { color: var(--muted); font-size: 13px; }
-
-    .tabs {
-      display: flex;
-      gap: 8px;
-      margin-bottom: 16px;
-      border-bottom: 1px solid var(--border);
-    }
-
-    .tab {
-      cursor: pointer;
-      border: 1px solid var(--border);
-      border-bottom: none;
-      background: var(--panel);
-      padding: 8px 14px;
-      border-radius: 6px 6px 0 0;
-      font-size: 13px;
-      color: var(--muted);
-    }
-    .tab.active {
-      background: var(--accent-soft);
-      color: var(--accent);
-      border-color: var(--accent);
-    }
-
-    .panel {
-      display: none;
-      background: var(--panel);
-      border: 1px solid var(--border);
-      border-top: none;
-      border-radius: 0 0 8px 8px;
-      padding: 16px;
-    }
-    .panel.active { display: block; }
-
-    .fields { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
-    .field { display: flex; flex-direction: column; gap: 4px; }
-    .field.full { grid-column: 1 / -1; }
-    .label { font-size: 12px; color: var(--muted); }
-    .input, .select, .textarea {
-      border: 1px solid var(--border);
-      border-radius: 6px;
-      padding: 8px;
-      font: inherit;
-      background: var(--panel);
-      color: var(--text);
-      width: 100%;
-    }
-    .textarea { resize: vertical; min-height: 120px; }
-
-    .toggle-row {
-      display: flex;
-      align-items: center;
-      gap: 10px;
-      margin: 10px 0;
-    }
-
-    .toggle {
-      position: relative;
-      width: 44px;
-      height: 24px;
-      background: #cbd5e1;
-      border-radius: 12px;
-      cursor: pointer;
-    }
-    .toggle.on { background: var(--accent); }
-    .toggle::after {
-      content: "";
-      position: absolute;
-      top: 2px;
-      left: 2px;
-      width: 20px;
-      height: 20px;
-      background: #fff;
-      border-radius: 50%;
-      box-shadow: 0 1px 2px rgba(0,0,0,.2);
-      transition: left .15s ease;
-    }
-    .toggle.on::after { left: 22px; }
-
-    .btn {
-      background: var(--accent);
-      color: #fff;
-      border: none;
-      border-radius: 6px;
-      padding: 8px 12px;
-      font: inherit;
-      cursor: pointer;
-    }
-    .btn.secondary { background: var(--panel); color: var(--text); border: 1px solid var(--border); }
-    .btn:disabled { opacity: .5; cursor: not-allowed; }
-
-    .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
-
-    .spinner {
-      width: 20px;
-      height: 20px;
-      border: 2px solid var(--border);
-      border-top-color: var(--accent);
-      border-radius: 50%;
-      animation: spin .7s linear infinite;
-      display: inline-block;
-    }
-    @keyframes spin { to { transform: rotate(360deg); } }
-
-    .err {
-      background: #fef2f2;
-      color: var(--bad);
-      border: 1px solid #fecaca;
-      border-radius: 6px;
-      padding: 8px 12px;
-    }
-
-    .note { color: var(--muted); font-size: 12px; }
-    .muted { color: var(--muted); }
-    .bad { color: var(--bad); font-weight: 600; }
-    .warn { color: var(--warn); font-weight: 600; }
-    .ok { color: var(--ok); font-weight: 600; }
-    .thin-badge {
-      background: #fef3c7;
-      color: var(--thin);
-      border: 1px solid #fcd34d;
-      border-radius: 4px;
-      padding: 2px 6px;
-      font-size: 11px;
-      font-weight: 600;
-    }
-
-    .brief {
-      border: 1px solid var(--border);
-      border-radius: 8px;
-      padding: 12px;
-      background: #fafbfc;
-    }
-    .brief h3 { margin: 0 0 6px 0; font-size: 14px; }
-    .brief .meta { color: var(--muted); font-size: 12px; }
-    .brief dl { margin: 6px 0 12px 0; }
-    .brief dt { font-size: 11px; color: var(--muted); margin-top: 8px; }
-    .brief dd { margin: 0 0 2px 0; }
-    .brief .rebuttals { margin-top: 8px; }
-    .brief .rebuttal {
-      border-left: 3px solid var(--accent);
-      padding: 6px 10px;
-      margin: 6px 0;
-      background: #fff;
-    }
-    .brief .rebuttal .tag {
-      font-size: 11px;
-      color: var(--muted);
-    }
-
-    .evidence {
-      background: var(--accent-soft);
-      border: 1px solid #c7d2fe;
-      border-radius: 6px;
-      padding: 8px 10px;
-      margin-top: 8px;
-    }
-    .evidence ul { margin: 4px 0 0 0; padding-left: 18px; }
-    .evidence li { font-size: 12px; }
-
-    .cards { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
-    .card {
-      border: 1px solid var(--border);
-      border-radius: 8px;
-      padding: 12px;
-      background: var(--panel);
-    }
-    .card h3 { margin: 0 0 8px 0; font-size: 13px; }
-    .card .head { display: flex; justify-content: space-between; align-items: center; }
-    .tactics ul { list-style: none; padding: 0; margin: 4px 0 0 0; }
-    .tactics li {
-      margin: 6px 0;
-      padding: 6px 8px;
-      border: 1px solid var(--border);
-      border-radius: 6px;
-    }
-    .tactics .tname { font-weight: 600; }
-    .tactics .stats { color: var(--muted); font-size: 12px; }
-    .ask-box textarea { min-height: 70px; }
-
-    .risks ul { list-style: none; padding: 0; margin: 4px 0 0 0; }
-    .risks li {
-      margin: 6px 0;
-      padding: 6px 8px;
-      border: 1px solid var(--border);
-      border-radius: 6px;
-      background: #fff;
-    }
-    .risks .company { font-weight: 600; }
-    .risks .reasons { color: var(--muted); font-size: 12px; }
-    .risks .badge {
-      font-size: 11px;
-      background: #fef2f2;
-      color: var(--bad);
-      border: 1px solid #fecaca;
-      border-radius: 4px;
-      padding: 2px 6px;
-      font-weight: 600;
-    }
-
-    .section { margin-top: 16px; }
-    .section h2 { font-size: 14px; margin: 0 0 10px 0; color: var(--text); }
-    .section h3 { font-size: 13px; margin: 0 0 6px 0; color: var(--text); }
-    .empty { color: var(--muted); font-size: 13px; }
-
-    .outcome-form .field.full .note-row { display: flex; gap: 8px; align-items: center; }
-    .outcome-form .field.full .note-row .input { flex: 1; }
-
-    .suggestions { margin-top: 10px; }
-    .suggestions ul { list-style: none; padding: 0; margin: 4px 0 0 0; }
-    .suggestions li {
-      display: flex;
-      align-items: center;
-      gap: 10px;
-      flex-wrap: wrap;
-      margin: 6px 0;
-      padding: 6px 8px;
-      border: 1px solid var(--border);
-      border-radius: 6px;
-      background: #fff;
-    }
-    .suggestions .sug-text { flex: 1; font-size: 13px; }
-
-    /* ---- Memory & Learning tab and polish ---- */
-    header { align-items: center; }
-    header h1 { letter-spacing: -0.2px; }
-    #status {
-      margin-left: auto;
-      font-size: 12px;
-      padding: 2px 10px;
-      border-radius: 999px;
-      background: var(--accent-soft);
-      color: var(--accent);
-    }
-    #status.bad { background: #fef2f2; color: var(--bad); }
-    .tabs { flex-wrap: wrap; }
-    .stats {
-      display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
-      gap: 10px;
-      margin: 10px 0 12px 0;
-    }
-    .stat {
-      border: 1px solid var(--border);
-      border-radius: 8px;
-      padding: 10px 12px;
-      background: var(--panel);
-    }
-    .stat .num { font-size: 20px; font-weight: 700; }
-    .stat .lbl { font-size: 12px; color: var(--muted); }
-    .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
-    .timeline { list-style: none; padding: 0; margin: 6px 0 0 0; }
-    .timeline li {
-      border-left: 3px solid var(--border);
-      padding: 6px 10px;
-      margin: 6px 0;
-      background: #fff;
-      border-radius: 0 6px 6px 0;
-    }
-    .timeline .meta { font-size: 11px; color: var(--muted); margin: 2px 0; }
-    .timeline .snippet { font-size: 12px; color: var(--muted); margin-top: 2px; }
-    .memory-card {
-      border: 1px solid #c7d2fe;
-      background: var(--accent-soft);
-      border-radius: 6px;
-      padding: 8px 10px;
-      margin: 6px 0;
-      font-size: 13px;
-    }
-    .memory-card .doc { font-size: 11px; color: var(--muted); margin-top: 2px; }
-    .pill {
-      display: inline-block;
-      font-size: 11px;
-      padding: 1px 7px;
-      border-radius: 999px;
-      border: 1px solid var(--border);
-      color: var(--muted);
-      background: #fff;
-      margin-left: 4px;
-    }
-    .pill.ok { color: var(--ok); border-color: #bbf7d0; background: #f0fdf4; }
-    .pill.warn { color: var(--warn); border-color: #fde68a; background: #fffbeb; }
-    .pill.bad { color: var(--bad); border-color: #fecaca; background: #fef2f2; }
-    .saved-call {
-      background: #f0fdf4;
-      border: 1px solid #bbf7d0;
-      border-radius: 6px;
-      padding: 8px 10px;
-      margin: 8px 0;
-      font-size: 12px;
-      color: var(--ok);
-    }
-    .saved-call.warn { background: #fffbeb; border-color: #fde68a; color: var(--warn); }
-    @media (max-width: 760px) {
-      .cards, .grid2, .fields { grid-template-columns: 1fr; }
-    }
-  </style>
+  <link rel="stylesheet" href="/static/css/app.css">
 </head>
 <body>
-  <div class="wrap">
-    <header>
-      <h1>Deal Intelligence Agent</h1>
-      <span class="sub" id="status">connecting…</span>
-    </header>
+  <a class="skip-link" href="#main">Skip to main content</a>
 
-    <div class="tabs">
-      <div class="tab active" data-tab="tab1">Pre-Call Brief</div>
-      <div class="tab" data-tab="tab2">Tactics &amp; Playbook</div>
-      <div class="tab" data-tab="tab3">Memory &amp; Learning</div>
-    </div>
-
-    <div id="tab1" class="panel active">
-      <div class="section">
-        <h2>1. Pick a deal and a transcript</h2>
-        <div class="fields">
-          <div class="field">
-            <span class="label">Deal</span>
-            <select id="dealSelect" class="select"></select>
-          </div>
-          <div class="field">
-            <span class="label">Buyer role (optional)</span>
-            <input id="buyerRole" class="input" type="text" placeholder="e.g. CISO, CFO">
-          </div>
+  <div class="app-shell">
+    <aside class="sidebar" id="sidebar" aria-label="Primary navigation">
+      <div class="brand">
+        <div class="brand-mark" aria-hidden="true">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m12 3 1.9 5.8L20 10.7l-5.1 3.7L14.8 21 12 17.4 9.2 21l-.1-6.6L4 10.7l6.1-1.9z"/></svg>
         </div>
-        <div class="field full" style="margin-top:12px;">
-          <span class="label">Call transcript</span>
-          <textarea id="transcript" class="textarea" placeholder="Paste the latest call transcript here..."></textarea>
-          <span class="note">A sample transcript loads when you pick a deal. You can edit it.</span>
+        <div>
+          <div class="brand-name">Deal Intelligence</div>
+          <div class="brand-sub">AI agent with Hindsight memory</div>
         </div>
-
-        <div id="suggestedTactics" class="suggestions"></div>
-
-        <div class="toggle-row">
-          <span class="label" id="memoryLabel">Memory: OFF</span>
-          <div id="memoryToggle" class="toggle" role="switch" aria-checked="false" tabindex="0"></div>
-          <span class="note">When ON, the brief adds similar-deal and playbook recall from Hindsight plus SQLite counts.</span>
-        </div>
-
-        <div class="row" style="margin-top:14px;">
-          <button id="briefBtn" class="btn">Generate brief</button>
-          <span id="briefLoading" class="spinner" style="display:none;"></span>
-          <span id="briefError" class="err" style="display:none;"></span>
-        </div>
-        <p class="note" style="margin-top:6px;">A new transcript is saved as a call and remembered in Hindsight. Recalled memories are shown under Evidence used.</p>
-
-        <div id="briefResult"></div>
       </div>
 
-      <div class="section" style="margin-top:20px;">
-        <h2>2. Log an outcome</h2>
-        <div class="outcome-form fields">
-          <div class="field">
-            <span class="label">Suggestion ID</span>
-            <input id="outcomeSuggestionId" class="input" type="text" placeholder="e.g. s-D01-1">
-          </div>
-          <div class="field">
-            <span class="label">Deal ID</span>
-            <input id="outcomeDealId" class="input" type="text" placeholder="e.g. D01">
-          </div>
-          <div class="field">
-            <span class="label">Objection type</span>
-            <select id="outcomeObjection" class="select">
-              <option>price</option>
-              <option>security</option>
-              <option>integration</option>
-              <option>timing</option>
-              <option>competitor</option>
-            </select>
-          </div>
-          <div class="field">
-            <span class="label">Tactic ID</span>
-            <select id="outcomeTactic" class="select">
-              <option>pilot_offer</option>
-              <option>soc2_case_study</option>
-              <option>roi_breakdown</option>
-              <option>sandbox_poc</option>
-              <option>exec_sponsor</option>
-              <option>competitor_battlecard</option>
-            </select>
-          </div>
-          <div class="field">
-            <span class="label">Used?</span>
-            <select id="outcomeUsed" class="select">
-              <option value="true">Yes</option>
-              <option value="false">No</option>
-            </select>
-          </div>
-          <div class="field">
-            <span class="label">Result</span>
-            <select id="outcomeResult" class="select">
-              <option>advanced</option>
-              <option>stalled</option>
-              <option>won</option>
-              <option>lost</option>
-            </select>
-          </div>
-          <div class="field full">
-            <span class="label">Note</span>
-            <div class="note-row">
-              <input id="outcomeNote" class="input" type="text" placeholder="Why did it go this way? (optional)">
-            </div>
-          </div>
-        </div>
-        <div class="row" style="margin-top:12px;">
-          <button id="outcomeBtn" class="btn secondary">Log outcome</button>
-          <span id="outcomeLoading" class="spinner" style="display:none;"></span>
-          <span id="outcomeError" class="err" style="display:none;"></span>
-        </div>
-        <div id="outcomeMessage" class="note"></div>
-      </div>
-    </div>
+      <div class="nav-label">Workspace</div>
+      <nav class="nav" aria-label="Sections">
+        <button class="nav-item" type="button" data-view="overview">
+          <span data-icon="overview"></span><span>Overview</span>
+        </button>
+        <button class="nav-item" type="button" data-view="agent">
+          <span data-icon="brief"></span><span>Pre-Call Brief</span>
+        </button>
+        <button class="nav-item" type="button" data-view="playbook">
+          <span data-icon="playbook"></span><span>Playbook</span>
+        </button>
+        <button class="nav-item" type="button" data-view="memory">
+          <span data-icon="memory"></span><span>Memory</span>
+          <span class="nav-count" id="navPendingCount" hidden>0</span>
+        </button>
+        <button class="nav-item" type="button" data-view="chat">
+          <span data-icon="chat"></span><span>Ask Agent</span>
+        </button>
+      </nav>
 
-    <div id="tab2" class="panel">
-      <div class="section">
-        <h2>Winning tactics</h2>
-        <div class="cards">
-          <div class="card tactics">
-            <div class="head">
-              <h3>Ranked by success rate</h3>
-              <span id="tacticsNoMemory" class="badge" style="display:none;">no memory</span>
+      <div class="sidebar-foot">
+        <div class="conn" id="connStatus" role="status" aria-live="polite">
+          <span class="dot"></span><span id="connText">Connecting…</span>
+        </div>
+        <p class="sidebar-note">SQLite is the source of truth. Hindsight stores and recalls long-term memory.</p>
+      </div>
+    </aside>
+
+    <div class="scrim" id="scrim" aria-hidden="true"></div>
+
+    <div class="main-col">
+      <header class="topbar">
+        <button class="icon-btn menu-btn" id="menuBtn" type="button" aria-label="Open navigation" aria-controls="sidebar" aria-expanded="false">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 6h16"/><path d="M4 12h16"/><path d="M4 18h16"/></svg>
+        </button>
+        <h1 id="viewTitle">Overview</h1>
+        <div class="topbar-actions">
+          <button class="btn secondary sm" id="topBriefBtn" type="button">New brief</button>
+        </div>
+      </header>
+
+      <main id="main" tabindex="-1">
+        <!-- ============ OVERVIEW ============ -->
+        <section class="view" id="view-overview" aria-labelledby="viewTitle">
+          <div class="page-head">
+            <div>
+              <h2>Deal intelligence at a glance</h2>
+              <p>Live counts from SQLite, the latest calls and outcomes, and the deals that need attention.</p>
             </div>
-            <ul id="tacticsList"></ul>
-            <div class="section">
-              <h3>Recalled from Hindsight (playbook-outcomes)</h3>
-              <div id="playbookMemories"><span class="empty">No memory loaded yet.</span></div>
+            <div class="actions">
+              <button class="btn" type="button" id="overviewBriefBtn">Generate a brief</button>
+              <button class="btn secondary" type="button" id="overviewChatBtn">Ask the agent</button>
             </div>
           </div>
-          <div class="card">
-            <h3>Ask the Playbook</h3>
-            <div class="ask-box">
-              <textarea id="askQuery" class="textarea" placeholder="Ask a question about past outcomes, e.g. 'What works when the CISO raises security?'"></textarea>
-              <div class="row" style="margin-top:8px;">
-                <button id="askBtn" class="btn secondary">Ask</button>
-                <span id="askLoading" class="spinner" style="display:none;"></span>
-                <span id="askError" class="err" style="display:none;"></span>
+
+          <div class="stats-grid" id="overviewStats" aria-live="polite"></div>
+
+          <div class="card flow-card" id="memoryFlow" aria-label="Memory pipeline"></div>
+
+          <div class="grid side-main" style="margin-top:16px;">
+            <div class="stack">
+              <div class="card">
+                <div class="card-head">
+                  <h3>Recent interactions</h3>
+                  <span class="hint">Calls and outcomes saved to SQLite</span>
+                </div>
+                <div id="activityList"></div>
+              </div>
+              <div class="card">
+                <div class="card-head">
+                  <h3>Playbook leaders</h3>
+                  <span class="hint" id="leadersHint">Ranked by success rate</span>
+                </div>
+                <div id="leadersList"></div>
               </div>
             </div>
-            <div id="askResult" style="margin-top:10px;"></div>
+            <div class="card">
+              <div class="card-head">
+                <h3>At-risk deals</h3>
+                <span class="hint">From at-risk rules</span>
+              </div>
+              <div id="risksList"></div>
+            </div>
           </div>
-        </div>
-      </div>
+        </section>
 
-      <div class="section" style="margin-top:16px;">
-        <h2>At-risk deals</h2>
-        <div class="card risks">
-          <div class="head">
-            <h3>Deals that need attention</h3>
-            <span id="risksNoMemory" class="badge" style="display:none;">no memory</span>
+        <!-- ============ AGENT / BRIEF ============ -->
+        <section class="view" id="view-agent" aria-label="Pre-call brief">
+          <div class="page-head">
+            <div>
+              <h2>Pre-call brief</h2>
+              <p>Pick a deal, load the latest transcript, and let the agent recall memory and build a brief.</p>
+            </div>
+            <div class="actions">
+              <button class="btn secondary" type="button" id="openOutcomeBtn">Log an outcome</button>
+            </div>
           </div>
-          <ul id="risksList"></ul>
-        </div>
-      </div>
+
+          <div class="grid main-side">
+            <form class="card" id="briefForm" novalidate>
+              <div class="card-body stack" style="gap:14px;">
+                <div class="field" id="dealField">
+                  <label for="dealSelect">Deal</label>
+                  <select id="dealSelect" class="select" aria-describedby="dealHint"></select>
+                  <span class="hint" id="dealHint">D01 and D02 are the security demo deals.</span>
+                </div>
+                <div class="field">
+                  <label for="buyerRole">Buyer role <span class="tiny">(optional)</span></label>
+                  <input id="buyerRole" class="input" type="text" placeholder="e.g. CISO, CFO" autocomplete="off">
+                </div>
+
+                <div class="field" id="transcriptField">
+                  <div class="row" style="justify-content:space-between;">
+                    <label for="transcript">Call transcript</label>
+                    <span class="tiny" id="transcriptCount">0 characters</span>
+                  </div>
+                  <textarea id="transcript" class="textarea" placeholder="Paste the latest call transcript here..."></textarea>
+                  <span class="field-error" id="transcriptError">Add a transcript before generating a brief.</span>
+                  <span class="hint">The latest saved transcript for the deal loads automatically. You can edit it.</span>
+                </div>
+
+                <div class="suggestions-box" id="suggestionsBox" hidden></div>
+
+                <div class="switch-row">
+                  <button type="button" id="memoryToggle" class="switch" role="switch" aria-checked="false" aria-labelledby="memoryToggleTitle" aria-describedby="memoryToggleDesc"></button>
+                  <div>
+                    <div class="switch-title" id="memoryToggleTitle">Memory: OFF</div>
+                    <div class="switch-desc" id="memoryToggleDesc">When ON, the agent recalls similar-deal memories and playbook outcomes from Hindsight.</div>
+                  </div>
+                </div>
+
+                <div class="alert bad" id="briefError" role="alert" hidden></div>
+
+                <div class="row">
+                  <button class="btn" type="submit" id="briefBtn">Generate brief</button>
+                  <span class="tiny">A new transcript is saved as a call and retained in Hindsight.</span>
+                </div>
+              </div>
+            </form>
+
+            <div id="briefResult" aria-live="polite"></div>
+          </div>
+        </section>
+
+        <!-- ============ PLAYBOOK ============ -->
+        <section class="view" id="view-playbook" aria-label="Tactics and playbook">
+          <div class="page-head">
+            <div>
+              <h2>Tactics &amp; playbook</h2>
+              <p>Rankings come from logged outcomes in SQLite. Only tactics marked as used count.</p>
+            </div>
+            <div class="actions">
+              <button class="btn secondary" type="button" id="playbookRefreshBtn">Refresh</button>
+            </div>
+          </div>
+
+          <div class="filter-chips" id="objectionFilter" role="group" aria-label="Filter ranking by objection type">
+            <button class="chip active" type="button" data-objection="">All objections</button>
+            <button class="chip" type="button" data-objection="price">Price</button>
+            <button class="chip" type="button" data-objection="security">Security</button>
+            <button class="chip" type="button" data-objection="integration">Integration</button>
+            <button class="chip" type="button" data-objection="timing">Timing</button>
+            <button class="chip" type="button" data-objection="competitor">Competitor</button>
+          </div>
+
+          <div class="grid side-main">
+            <div class="card">
+              <div class="card-head">
+                <h3 id="rankingTitle">Winning tactics</h3>
+                <span class="hint" id="rankingHint">Ranked by success rate</span>
+              </div>
+              <div id="tacticsList"></div>
+            </div>
+            <div class="stack">
+              <div class="card">
+                <div class="card-head">
+                  <h3>Recalled from Hindsight</h3>
+                  <span class="hint">Bank: playbook-outcomes</span>
+                </div>
+                <div class="card-body" id="playbookMemories"></div>
+              </div>
+              <div class="card">
+                <div class="card-head"><h3>How ranking works</h3></div>
+                <div class="card-body subtle" style="display:flex;flex-direction:column;gap:8px;">
+                  <p>A tactic counts only when an outcome says it was used. Advanced and won are wins.</p>
+                  <p>Fewer than 3 logged uses shows a <span class="badge warn">thin evidence</span> badge.</p>
+                  <p>Hindsight memories inform the brief text. The ranking itself always comes from SQLite.</p>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- ============ MEMORY ============ -->
+        <section class="view" id="view-memory" aria-label="Memory and learning">
+          <div class="page-head">
+            <div>
+              <h2>Memory</h2>
+              <p>See what the agent stores for each deal and what Hindsight recalls. Every item is real backend data.</p>
+            </div>
+          </div>
+
+          <div class="sync-row">
+            <div>
+              <div class="section-title" id="pendingTitle">Hindsight sync</div>
+              <div class="subtle" id="pendingText">Loading pending memories…</div>
+            </div>
+            <span class="spacer"></span>
+            <button class="btn secondary" type="button" id="syncBtn">Sync pending memories</button>
+          </div>
+
+          <div class="card" style="margin-bottom:16px;">
+            <div class="card-head">
+              <h3>Search stored memories</h3>
+              <span class="hint">Searches SQLite calls and outcomes</span>
+            </div>
+            <div class="card-body">
+              <form class="search-bar" id="memorySearchForm" role="search">
+                <div class="search-wrap">
+                  <span data-icon="search"></span>
+                  <input id="memorySearchInput" class="input" type="search" placeholder="Try: security, CISO, SOC 2, sandbox…" aria-label="Search stored memories" autocomplete="off">
+                </div>
+                <button class="btn" type="submit" id="memorySearchBtn">Search</button>
+                <button class="btn ghost" type="button" id="memorySearchClear">Clear</button>
+              </form>
+              <div class="search-results" id="memorySearchResults" aria-live="polite"></div>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-head">
+              <h3>What the agent remembers</h3>
+              <label class="hint" for="memDealSelect" style="display:flex;align-items:center;gap:6px;">
+                Deal
+              </label>
+              <select id="memDealSelect" class="select" style="max-width:280px;"></select>
+            </div>
+            <div class="card-body">
+              <div class="grid cols-2">
+                <div>
+                  <div class="brief-block-title">Deal memory in SQLite</div>
+                  <div id="memTimeline"></div>
+                </div>
+                <div>
+                  <div class="brief-block-title">Recalled from Hindsight</div>
+                  <div id="memRecall"></div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- ============ CHAT ============ -->
+        <section class="view" id="view-chat" aria-label="Ask the agent">
+          <div class="page-head">
+            <div>
+              <h2>Ask the agent</h2>
+              <p>Ask questions about past outcomes. Answers use Hindsight reflect over the playbook memory bank.</p>
+            </div>
+            <div class="actions">
+              <button class="btn secondary" type="button" id="newChatBtn">New conversation</button>
+            </div>
+          </div>
+
+          <div class="card chat-shell">
+            <div class="chat-head">
+              <h3>Playbook Agent</h3>
+              <span class="badge mem">Hindsight reflect</span>
+              <span class="hint" style="margin-left:auto;">Bank: playbook-outcomes</span>
+            </div>
+            <div class="chat-context">
+              <span class="badge">Current conversation</span>
+              <span>Saved in this browser only.</span>
+              <span class="badge mem">Persistent memory</span>
+              <span>Lives in Hindsight and SQLite. See the Memory view.</span>
+            </div>
+            <div class="chat-messages" id="chatMessages" role="log" aria-live="polite" aria-label="Conversation"></div>
+            <div class="chat-suggestions" id="chatSuggestions"></div>
+            <form class="chat-input-row" id="chatForm">
+              <textarea id="chatInput" rows="1" placeholder="Ask what works when a CISO raises a security objection…" aria-label="Message the playbook agent"></textarea>
+              <button class="btn chat-send" type="submit" id="chatSend" aria-label="Send message" title="Send">
+                <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m22 2-7 20-4-9-9-4Z"/><path d="M22 2 11 13"/></svg>
+              </button>
+            </form>
+          </div>
+        </section>
+      </main>
     </div>
+  </div>
 
-    <div id="tab3" class="panel">
-      <div class="section">
-        <h2>Memory &amp; Learning</h2>
-        <p class="note">Every call and outcome is saved to SQLite first, then retained to Hindsight. Generate briefs or log outcomes, then reload this view to see what the agent remembers and how the ranking changes.</p>
-        <div id="statsGrid" class="stats"></div>
-        <div class="row">
-          <button id="syncBtn" class="btn secondary">Sync pending memories</button>
-          <span id="syncLoading" class="spinner" style="display:none;"></span>
-          <span id="syncMessage" class="note"></span>
-        </div>
+  <!-- ============ OUTCOME MODAL ============ -->
+  <div class="modal-backdrop" id="outcomeModal" hidden>
+    <div class="modal" role="dialog" aria-modal="true" aria-labelledby="outcomeModalTitle">
+      <div class="modal-head">
+        <h3 id="outcomeModalTitle">Log an outcome</h3>
+        <button class="icon-btn" type="button" id="outcomeCloseBtn" aria-label="Close outcome dialog">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>
+        </button>
       </div>
+      <form id="outcomeForm" novalidate>
+        <div class="modal-body">
+          <div class="alert" id="outcomeIntro">The outcome updates the SQLite ranking and is retained in Hindsight.</div>
+          <div class="fields-2">
+            <div class="field" id="outSuggestionField">
+              <label for="outcomeSuggestionId">Suggestion ID</label>
+              <input id="outcomeSuggestionId" class="input" type="text" placeholder="e.g. s-D01-1" autocomplete="off">
+              <span class="field-error" id="outSuggestionError">Suggestion ID is required.</span>
+            </div>
+            <div class="field" id="outDealField">
+              <label for="outcomeDealId">Deal ID</label>
+              <input id="outcomeDealId" class="input" type="text" placeholder="e.g. D01" autocomplete="off">
+              <span class="field-error" id="outDealError">Deal ID is required.</span>
+            </div>
+          </div>
+          <div class="fields-2">
+            <div class="field">
+              <label for="outcomeObjection">Objection type</label>
+              <select id="outcomeObjection" class="select">
+                <option value="price">price</option>
+                <option value="security">security</option>
+                <option value="integration">integration</option>
+                <option value="timing">timing</option>
+                <option value="competitor">competitor</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="outcomeTactic">Tactic ID</label>
+              <select id="outcomeTactic" class="select">
+                <option value="pilot_offer">pilot_offer</option>
+                <option value="soc2_case_study">soc2_case_study</option>
+                <option value="roi_breakdown">roi_breakdown</option>
+                <option value="sandbox_poc">sandbox_poc</option>
+                <option value="exec_sponsor">exec_sponsor</option>
+                <option value="competitor_battlecard">competitor_battlecard</option>
+              </select>
+            </div>
+          </div>
+          <div class="fields-2">
+            <div class="field">
+              <label for="outcomeUsed">Used?</label>
+              <select id="outcomeUsed" class="select">
+                <option value="true">Yes</option>
+                <option value="false">No</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="outcomeResult">Result</label>
+              <select id="outcomeResult" class="select">
+                <option value="advanced">advanced</option>
+                <option value="stalled">stalled</option>
+                <option value="won">won</option>
+                <option value="lost">lost</option>
+              </select>
+            </div>
+          </div>
+          <div class="field">
+            <label for="outcomeNote">Note <span class="tiny">(optional)</span></label>
+            <input id="outcomeNote" class="input" type="text" placeholder="Why did it go this way?" autocomplete="off">
+          </div>
+          <div class="alert bad" id="outcomeError" role="alert" hidden></div>
+        </div>
+        <div class="modal-foot">
+          <button class="btn secondary" type="button" id="outcomeCancelBtn">Cancel</button>
+          <button class="btn" type="submit" id="outcomeBtn">Log outcome</button>
+        </div>
+      </form>
+    </div>
+  </div>
 
-      <div class="section">
-        <div class="row" style="justify-content:space-between;">
-          <h2 style="margin:0;">What the agent remembers</h2>
-          <select id="memDealSelect" class="select" style="max-width:340px;"></select>
-        </div>
-        <div class="grid2" style="margin-top:12px;">
-          <div class="card">
-            <h3>Deal memory in SQLite (source of truth)</h3>
-            <div id="memTimeline"></div>
-          </div>
-          <div class="card">
-            <h3>Recalled from Hindsight</h3>
-            <div id="memRecall"></div>
-          </div>
-        </div>
+  <!-- ============ CONFIRM MODAL ============ -->
+  <div class="modal-backdrop" id="confirmModal" hidden>
+    <div class="modal sm" role="alertdialog" aria-modal="true" aria-labelledby="confirmTitle" aria-describedby="confirmMessage">
+      <div class="modal-head">
+        <h3 id="confirmTitle">Are you sure?</h3>
+      </div>
+      <div class="modal-body">
+        <p id="confirmMessage" class="subtle"></p>
+      </div>
+      <div class="modal-foot">
+        <button class="btn secondary" type="button" id="confirmCancel">Cancel</button>
+        <button class="btn danger" type="button" id="confirmOk">Confirm</button>
       </div>
     </div>
   </div>
 
-  <script>
-    "use strict";
+  <div class="toast-stack" id="toasts" aria-live="polite" aria-atomic="false"></div>
 
-    const API = window.location.origin;
-
-    // The two security demo deals. They are listed first and D01 is the default.
-    const DEMO_DEALS = ["D01", "D02"];
-
-    const state = {
-      deals: [],
-      ranking: [],
-      playbookRecall: null,
-      noMemory: false,
-      dealsLoaded: false,
-      suggestions: [],
-      transcriptSeq: 0,
-      briefInFlight: false,
-      outcomeInFlight: false,
-      askInFlight: false,
-    };
-
-    // ---- helpers ----
-
-    function el(id) { return document.getElementById(id); }
-
-    function show(node) { node.style.display = ""; }
-
-    function hide(node) { node.style.display = "none"; }
-
-    function setText(node, text) {
-      node.textContent = text == null ? "" : String(text);
-    }
-
-    function setAttr(node, name, value) {
-      if (value == null || value === false) {
-        node.removeAttribute(name);
-      } else {
-        node.setAttribute(name, value);
-      }
-    }
-
-    function errEl(id, msg) {
-      const n = el(id);
-      setText(n, msg || "");
-      show(n);
-    }
-
-    function clearErr(id) { hide(el(id)); }
-
-    function loading(load, target) {
-      if (load) {
-        show(target);
-      } else {
-        hide(target);
-      }
-    }
-
-    function escapeHtml(s) {
-      return String(s)
-        .replace(/&/g, "&amp;")
-        .replace(/</g, "&lt;")
-        .replace(/>/g, "&gt;")
-        .replace(/"/g, "&quot;")
-        .replace(/'/g, "&#39;");
-    }
-
-    async function fetchJson(url, options) {
-      const res = await fetch(url, options);
-      const body = await res.json().catch(() => null);
-      if (!res.ok) {
-        throw new Error(body && body.detail ? body.detail : `HTTP ${res.status}`);
-      }
-      return body;
-    }
-
-    function prettyJson(v) {
-      try {
-        return JSON.stringify(v, null, 2);
-      } catch (e) {
-        return String(v);
-      }
-    }
-
-    // ---- status line ----
-
-    function setStatus(text, isBad) {
-      const s = el("status");
-      setText(s, text);
-      s.className = isBad ? "bad" : "muted";
-    }
-
-    // ---- tabs ----
-
-    document.querySelectorAll(".tab").forEach((tab) => {
-      tab.addEventListener("click", () => {
-        const target = tab.getAttribute("data-tab");
-        document.querySelectorAll(".tab").forEach((t) => t.classList.remove("active"));
-        tab.classList.add("active");
-        document.querySelectorAll(".panel").forEach((p) => p.classList.remove("active"));
-        el(target).classList.add("active");
-        if (target === "tab2") loadPlaybook();
-        if (target === "tab3") {
-          loadStats();
-          loadMemoryData();
-        }
-      });
-    });
-
-    // ---- memory toggle ----
-
-    let memoryOn = false;
-    const memoryToggle = el("memoryToggle");
-    const memoryLabel = el("memoryLabel");
-
-    memoryToggle.addEventListener("click", () => {
-      memoryOn = !memoryOn;
-      memoryToggle.classList.toggle("on", memoryOn);
-      setAttr(memoryToggle, "aria-checked", memoryOn);
-      memoryLabel.textContent = "Memory: " + (memoryOn ? "ON" : "OFF");
-    });
-    memoryToggle.addEventListener("keydown", (e) => {
-      if (e.key === " " || e.key === "Enter") {
-        e.preventDefault();
-        memoryToggle.click();
-      }
-    });
-
-    // ---- deals ----
-
-    function sortDeals(deals) {
-      return deals.slice().sort((a, b) => {
-        const ai = DEMO_DEALS.indexOf(a.deal_id);
-        const bi = DEMO_DEALS.indexOf(b.deal_id);
-        if (ai !== -1 && bi !== -1) return ai - bi;
-        if (ai !== -1) return -1;
-        if (bi !== -1) return 1;
-        return a.deal_id.localeCompare(b.deal_id);
-      });
-    }
-
-    function dealLabel(d) {
-      const demo = DEMO_DEALS.includes(d.deal_id) ? " — security demo" : "";
-      return `${d.deal_id} — ${d.company} (${d.stage})${demo}`;
-    }
-
-    async function loadDeals() {
-      try {
-        const deals = sortDeals(await fetchJson(API + "/deals"));
-        state.deals = deals;
-        state.dealsLoaded = true;
-        const sel = el("dealSelect");
-        sel.innerHTML = "";
-        deals.forEach((d) => {
-          const opt = document.createElement("option");
-          opt.value = d.deal_id;
-          opt.textContent = dealLabel(d);
-          sel.appendChild(opt);
-        });
-        if (deals.length === 0) {
-          const opt = document.createElement("option");
-          opt.value = "";
-          opt.textContent = "(no deals)";
-          sel.appendChild(opt);
-        } else {
-          const demo = deals.find((d) => DEMO_DEALS.includes(d.deal_id));
-          sel.value = demo ? demo.deal_id : deals[0].deal_id;
-          await loadTranscript(sel.value);
-        }
-        renderRisks();
-        loadPlaybook();
-        fillMemoryDeals();
-        loadStats();
-        loadMemoryData();
-        setStatus("connected");
-      } catch (e) {
-        state.dealsLoaded = false;
-        setStatus("deals failed: " + e.message, true);
-      }
-    }
-
-    async function loadTranscript(dealId) {
-      if (!dealId) return;
-      const seq = ++state.transcriptSeq;
-      el("transcript").value = "";
-      el("buyerRole").value = "";
-      try {
-        const data = await fetchJson(
-          API + "/deals/" + encodeURIComponent(dealId) + "/transcript"
-        );
-        if (seq !== state.transcriptSeq) return;
-        el("transcript").value = data.transcript || "";
-        el("buyerRole").value = data.buyer_role || "";
-        el("outcomeDealId").value = dealId;
-        state.suggestions = data.suggestions || [];
-        renderSuggestions();
-      } catch (e) {
-        if (seq !== state.transcriptSeq) return;
-        setStatus("transcript failed: " + e.message, true);
-      }
-    }
-
-    el("dealSelect").addEventListener("change", () => {
-      const dealId = el("dealSelect").value;
-      loadTranscript(dealId);
-      const memSel = el("memDealSelect");
-      if (memSel) {
-        memSel.value = dealId;
-        loadMemoryData();
-      }
-    });
-
-    async function loadPlaybook() {
-      try {
-        const res = await fetchJson(API + "/playbook");
-        state.ranking = res.ranking || [];
-        state.playbookRecall = res.playbook_recall || null;
-        state.noMemory = !!res.no_memory;
-        el("tacticsNoMemory").style.display = state.noMemory ? "" : "none";
-        renderTactics();
-        renderPlaybookMemories();
-      } catch (e) {
-        const list = el("tacticsList");
-        list.innerHTML = "";
-        const li = document.createElement("li");
-        li.className = "empty";
-        li.textContent = "Could not load tactics: " + e.message;
-        list.appendChild(li);
-      }
-    }
-
-    function fillOutcome(s) {
-      el("outcomeSuggestionId").value = s.suggestion_id || "";
-      el("outcomeDealId").value = s.deal_id || el("dealSelect").value || "";
-      if (s.objection_type) el("outcomeObjection").value = s.objection_type;
-      if (s.tactic_id) el("outcomeTactic").value = s.tactic_id;
-      if (s.used !== undefined) el("outcomeUsed").value = s.used ? "true" : "false";
-      const form = document.querySelector(".outcome-form");
-      if (form) form.scrollIntoView({ behavior: "smooth", block: "center" });
-      el("outcomeResult").focus();
-      setStatus("Outcome form filled for " + (s.suggestion_id || s.tactic_id || "suggestion"));
-    }
-
-    function logOutcomeButton(s) {
-      if (!s || !s.suggestion_id) return null;
-      const btn = document.createElement("button");
-      btn.type = "button";
-      btn.className = "btn secondary";
-      btn.textContent = "Log outcome";
-      btn.addEventListener("click", () => fillOutcome(s));
-      return btn;
-    }
-
-    function renderSuggestions() {
-      const box = el("suggestedTactics");
-      box.innerHTML = "";
-      if (!state.suggestions || !state.suggestions.length) return;
-
-      const head = document.createElement("h3");
-      head.textContent = "Suggested tactics for this deal";
-      box.appendChild(head);
-      const ul = document.createElement("ul");
-      state.suggestions.forEach((s) => {
-        const li = document.createElement("li");
-        const text = document.createElement("span");
-        text.className = "sug-text";
-        text.textContent = `${s.suggestion_id}: ${s.objection_type} → ${s.tactic_id}`;
-        li.appendChild(text);
-        li.appendChild(
-          logOutcomeButton({
-            suggestion_id: s.suggestion_id,
-            deal_id: s.deal_id || el("dealSelect").value,
-            objection_type: s.objection_type,
-            tactic_id: s.tactic_id,
-          })
-        );
-        ul.appendChild(li);
-      });
-      box.appendChild(ul);
-    }
-
-    // ---- brief ----
-
-    el("briefBtn").addEventListener("click", async () => {
-      if (state.briefInFlight) return;
-      state.briefInFlight = true;
-      el("briefBtn").disabled = true;
-      el("briefBtn").textContent = "Generating…";
-      loading(true, el("briefLoading"));
-      clearErr("briefError");
-
-      // Show a loading state in the result area right under the button.
-      const out = el("briefResult");
-      out.innerHTML = "";
-      const wait = document.createElement("div");
-      wait.className = "note";
-      wait.textContent = "Building the brief. This can take up to 2 minutes…";
-      out.appendChild(wait);
-      show(out);
-      out.scrollIntoView({ behavior: "smooth", block: "nearest" });
-
-      try {
-        const body = {
-          deal_id: el("dealSelect").value || "",
-          transcript: el("transcript").value || "",
-          memory_on: memoryOn,
-          buyer_role: el("buyerRole").value || "",
-        };
-        const res = await fetchJson(API + "/brief", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(body),
-        });
-
-        state.ranking = res.ranking || [];
-        state.playbookRecall = res.playbook_recall || null;
-        state.noMemory = !!res.no_memory;
-        state.suggestions = res.suggestions || state.suggestions || [];
-
-        el("tacticsNoMemory").style.display = state.noMemory ? "" : "none";
-        renderBrief(res);
-        renderSuggestions();
-        refreshTab2();
-        loadStats();
-        loadMemoryData();
-        hide(el("briefLoading"));
-      } catch (e) {
-        const msg = "Brief failed: " + e.message;
-        errEl("briefError", msg);
-        out.innerHTML = "";
-        const note = document.createElement("div");
-        note.className = "err";
-        note.textContent = msg;
-        out.appendChild(note);
-        show(out);
-        hide(el("briefLoading"));
-        setStatus("brief error", true);
-      } finally {
-        el("briefBtn").disabled = false;
-        el("briefBtn").textContent = "Generate brief";
-        state.briefInFlight = false;
-        el("briefResult").scrollIntoView({ behavior: "smooth", block: "nearest" });
-      }
-    });
-
-    function renderBrief(res) {
-      const out = el("briefResult");
-      out.innerHTML = "";
-      show(out);
-
-      if (res.no_memory) {
-        const note = document.createElement("div");
-        note.className = "note";
-        note.textContent = "Memory unavailable; brief is built from SQLite only.";
-        out.appendChild(note);
-      }
-
-      if (!res.brief) {
-        const note = document.createElement("div");
-        note.className = "err";
-        note.textContent = res.error || "Brief was not returned.";
-        out.appendChild(note);
-        out.scrollIntoView({ behavior: "smooth", block: "nearest" });
-        return;
-      }
-
-      const b = res.brief;
-      const card = document.createElement("div");
-      card.className = "brief";
-      card.innerHTML = "";
-      const h3 = document.createElement("h3");
-      h3.textContent = "Pre-call brief";
-      card.appendChild(h3);
-
-      const meta = document.createElement("div");
-      meta.className = "meta";
-      meta.textContent = `Deal ${b.deal_id} with ${b.company}, ${b.deal_stage}, $${Number(b.deal_value_usd).toLocaleString()}.`;
-      card.appendChild(meta);
-
-      const focus = document.createElement("p");
-      focus.style.marginTop = "8px";
-      focus.textContent = "Next call focus: " + (b.next_call_focus || "(not given)");
-      card.appendChild(focus);
-
-      const summ = document.createElement("p");
-      summ.textContent = "Call summary: " + (b.transcript_summary || "(not given)");
-      card.appendChild(summ);
-
-      if (b.objections && b.objections.length) {
-        const ol = document.createElement("ol");
-        ol.style.marginTop = "6px";
-        b.objections.forEach((o) => {
-          const li = document.createElement("li");
-          li.textContent = `${o.objection_type} — ${o.buyer_phrasing} (${o.confidence})`;
-          ol.appendChild(li);
-        });
-        card.appendChild(ol);
-      } else {
-        const p = document.createElement("p");
-        p.textContent = "Objections: none extracted.";
-        card.appendChild(p);
-      }
-
-      if (b.rebuttals && b.rebuttals.length) {
-        const block = document.createElement("div");
-        block.className = "rebuttals";
-        const h = document.createElement("h3");
-        h.textContent = "Rebuttals";
-        block.appendChild(h);
-        b.rebuttals.forEach((r) => {
-          const d = document.createElement("div");
-          d.className = "rebuttal";
-          const tag = document.createElement("div");
-          tag.className = "tag";
-          tag.textContent = `${r.objection_type} → ${r.tactic_id} (sample: ${r.sample_label})${r.thin_evidence ? " — thin evidence" : ""}`;
-          d.appendChild(tag);
-          const rb = document.createElement("div");
-          rb.textContent = r.rebuttal || "(no rebuttal given)";
-          d.appendChild(rb);
-          const why = document.createElement("div");
-          why.textContent = "Why it matters: " + (r.why_it_matters || "(not given)");
-          d.appendChild(why);
-
-          const matched = (res.suggestions || []).find(
-            (s) => s.objection_type === r.objection_type && s.tactic_id === r.tactic_id
-          );
-          if (matched) {
-            const actions = document.createElement("div");
-            actions.style.marginTop = "6px";
-            actions.appendChild(logOutcomeButton(matched));
-            d.appendChild(actions);
-          }
-          block.appendChild(d);
-        });
-        card.appendChild(block);
-      }
-
-      if (res.saved_call) {
-        const sc = document.createElement("div");
-        sc.className = "saved-call" + (res.saved_call.synced || res.saved_call.duplicate ? "" : " warn");
-        if (res.saved_call.duplicate) {
-          sc.textContent = `Call #${res.saved_call.call_number} is already saved. No duplicate was created.`;
-        } else if (res.saved_call.synced) {
-          sc.textContent = `Call #${res.saved_call.call_number} saved to SQLite and remembered in Hindsight. ${res.saved_call.suggestions_created} suggestion(s) ready to log.`;
-        } else {
-          sc.textContent = `Call #${res.saved_call.call_number} saved to SQLite. Hindsight retain failed, so it stays pending for the sync retry.`;
-        }
-        card.appendChild(sc);
-      }
-
-      if (res.evidence_used && res.evidence_used.length) {
-        const ev = document.createElement("div");
-        ev.className = "evidence";
-        const h = document.createElement("strong");
-        h.textContent = "Evidence used";
-        ev.appendChild(h);
-        const ul = document.createElement("ul");
-        res.evidence_used.forEach((e) => {
-          const li = document.createElement("li");
-          li.textContent = e;
-          ul.appendChild(li);
-        });
-        ev.appendChild(ul);
-        card.appendChild(ev);
-      }
-
-      const recalls = document.createElement("div");
-      recalls.className = "section";
-      appendRecallCards(recalls, "Recalled deal memories", res.deal_recall);
-      appendRecallCards(recalls, "Recalled playbook memories", res.playbook_recall);
-      if (recalls.childNodes.length) card.appendChild(recalls);
-
-      const mode = document.createElement("p");
-      mode.className = "note";
-      mode.textContent = `Memory mode: ${res.memory_mode}${res.no_memory ? " (no memory)" : ""}`;
-      card.appendChild(mode);
-
-      out.appendChild(card);
-      out.scrollIntoView({ behavior: "smooth", block: "nearest" });
-    }
-
-    // ---- outcome ----
-
-    el("outcomeBtn").addEventListener("click", async () => {
-      if (state.outcomeInFlight) return;
-      state.outcomeInFlight = true;
-      el("outcomeBtn").disabled = true;
-      loading(true, el("outcomeLoading"));
-      clearErr("outcomeError");
-      hide(el("outcomeMessage"));
-      el("outcomeMessage").innerHTML = "";
-
-      try {
-        const body = {
-          suggestion_id: el("outcomeSuggestionId").value.trim() || "",
-          deal_id: el("outcomeDealId").value.trim() || "",
-          objection_type: el("outcomeObjection").value,
-          tactic_id: el("outcomeTactic").value,
-          used: el("outcomeUsed").value === "true",
-          result: el("outcomeResult").value,
-          note: el("outcomeNote").value.trim() || "",
-        };
-        const res = await fetchJson(API + "/outcome", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(body),
-        });
-
-        state.ranking = res.ranking || [];
-        refreshTab2();
-
-        const msg = document.createElement("div");
-        msg.className = "ok";
-        const syncedText = res.synced ? "synced to Hindsight." : "saved to SQLite; Hindsight sync will retry later.";
-        msg.textContent = "Outcome logged — " + syncedText;
-        el("outcomeMessage").appendChild(msg);
-        show(el("outcomeMessage"));
-        loadPlaybook();
-        loadStats();
-        loadMemoryData();
-        hide(el("outcomeLoading"));
-      } catch (e) {
-        errEl("outcomeError", "Outcome failed: " + e.message);
-        hide(el("outcomeLoading"));
-        setStatus("outcome error", true);
-      } finally {
-        el("outcomeBtn").disabled = false;
-        state.outcomeInFlight = false;
-      }
-    });
-
-    // ---- tab 2 ----
-
-    function refreshTab2() {
-      renderTactics();
-      renderRisks();
-    }
-
-    function renderTactics() {
-      const list = el("tacticsList");
-      list.innerHTML = "";
-
-      const ranking = state.ranking && state.ranking.length ? state.ranking : [];
-      if (!ranking.length) {
-        const li = document.createElement("li");
-        li.className = "empty";
-        li.textContent = "No outcome data yet. Run the demo (reset + flow) to populate rankings.";
-        list.appendChild(li);
-        return;
-      }
-
-      ranking.forEach((t) => {
-        const li = document.createElement("li");
-        const name = document.createElement("div");
-        name.className = "tname";
-        name.textContent = t.tactic_id;
-        li.appendChild(name);
-
-        const stats = document.createElement("div");
-        stats.className = "stats";
-        stats.textContent = `${t.sample_label} — ${t.success_rate == null ? "no data" : (t.success_rate * 100).toFixed(0) + "% succeeded"}`;
-        li.appendChild(stats);
-
-        if (t.thin_evidence) {
-          const badge = document.createElement("span");
-          badge.className = "thin-badge";
-          badge.textContent = "thin evidence";
-          li.appendChild(badge);
-        }
-
-        if (t.failure_reasons && t.failure_reasons.length) {
-          const fr = document.createElement("div");
-          fr.style.marginTop = "4px";
-          fr.style.color = "var(--muted)";
-          fr.style.fontSize = "12px";
-          fr.textContent = "Known issues: " + t.failure_reasons[0] + (t.failure_reasons.length > 1 ? ` (+${t.failure_reasons.length - 1} more)` : "");
-          li.appendChild(fr);
-        }
-
-        list.appendChild(li);
-      });
-    }
-
-    async function renderRisks() {
-      const list = el("risksList");
-      list.innerHTML = "";
-
-      let risks = [];
-      try {
-        risks = await fetchJson(API + "/risks");
-      } catch (e) {
-        const li = document.createElement("li");
-        li.className = "empty";
-        li.textContent = "Risks unavailable: " + e.message;
-        list.appendChild(li);
-        return;
-      }
-
-      if (!risks || !risks.length) {
-        const li = document.createElement("li");
-        li.className = "empty";
-        li.textContent = "No at-risk deals right now.";
-        list.appendChild(li);
-        return;
-      }
-
-      risks.forEach((r) => {
-        const li = document.createElement("li");
-        const company = document.createElement("div");
-        company.className = "company";
-        company.textContent = `${r.deal_id} — ${r.company}`;
-        li.appendChild(company);
-
-        const reasons = document.createElement("div");
-        reasons.className = "reasons";
-        reasons.textContent = r.reasons.join("; ");
-        li.appendChild(reasons);
-
-        if (r.stage) {
-          const badge = document.createElement("span");
-          badge.className = "badge";
-          badge.textContent = r.stage;
-          li.appendChild(badge);
-        }
-
-        list.appendChild(li);
-      });
-    }
-
-    // ---- ask ----
-
-    el("askBtn").addEventListener("click", async () => {
-      if (state.askInFlight) return;
-      state.askInFlight = true;
-      el("askBtn").disabled = true;
-      loading(true, el("askLoading"));
-      clearErr("askError");
-
-      const out = el("askResult");
-      out.innerHTML = "";
-      const wait = document.createElement("div");
-      wait.className = "note";
-      wait.textContent = "Asking the playbook…";
-      out.appendChild(wait);
-      show(out);
-
-      try {
-        const res = await fetchJson(API + "/ask", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ query: el("askQuery").value.trim() || "" }),
-        });
-
-        state.noMemory = !!res.no_memory;
-        el("tacticsNoMemory").style.display = state.noMemory ? "" : "none";
-
-        out.innerHTML = "";
-        if (!res.answer) {
-          const note = document.createElement("div");
-          note.className = "err";
-          note.textContent = res.no_memory
-            ? "Memory unavailable; playbook reflect could not run."
-            : res.error || "No answer returned.";
-          out.appendChild(note);
-        } else {
-          const card = document.createElement("div");
-          card.className = "brief";
-          const h3 = document.createElement("h3");
-          h3.textContent = "Playbook answer";
-          card.appendChild(h3);
-          const p = document.createElement("p");
-          p.style.whiteSpace = "pre-wrap";
-          p.textContent = res.answer;
-          card.appendChild(p);
-          out.appendChild(card);
-        }
-        show(out);
-
-        if (res.error && !res.no_memory) {
-          errEl("askError", res.error);
-        } else {
-          clearErr("askError");
-        }
-
-        hide(el("askLoading"));
-        out.scrollIntoView({ behavior: "smooth", block: "nearest" });
-      } catch (e) {
-        errEl("askError", "Ask failed: " + e.message);
-        out.innerHTML = "";
-        const note = document.createElement("div");
-        note.className = "err";
-        note.textContent = "Ask failed: " + e.message;
-        out.appendChild(note);
-        show(out);
-        hide(el("askLoading"));
-        setStatus("ask error", true);
-      } finally {
-        el("askBtn").disabled = false;
-        state.askInFlight = false;
-      }
-    });
-
-    // ---- memory & learning ----
-
-    function appendRecallCards(container, title, items) {
-      if (!items) return;
-      const h = document.createElement("h3");
-      h.textContent = title;
-      container.appendChild(h);
-      if (!items.length) {
-        const p = document.createElement("p");
-        p.className = "note";
-        p.textContent = "No memories recalled.";
-        container.appendChild(p);
-        return;
-      }
-      items.forEach((m) => {
-        const d = document.createElement("div");
-        d.className = "memory-card";
-        const t = document.createElement("div");
-        t.textContent = m.text || "(empty memory)";
-        d.appendChild(t);
-        if (m.document_id) {
-          const doc = document.createElement("div");
-          doc.className = "doc";
-          doc.textContent = "memory id: " + m.document_id;
-          d.appendChild(doc);
-        }
-        container.appendChild(d);
-      });
-    }
-
-    function renderPlaybookMemories() {
-      const box = el("playbookMemories");
-      box.innerHTML = "";
-      if (state.noMemory) {
-        const p = document.createElement("p");
-        p.className = "note";
-        p.textContent = "Hindsight memory unavailable. SQLite ranking is still shown.";
-        box.appendChild(p);
-        return;
-      }
-      if (!state.playbookRecall || !state.playbookRecall.length) {
-        const p = document.createElement("p");
-        p.className = "note";
-        p.textContent = "No playbook memories recalled yet.";
-        box.appendChild(p);
-        return;
-      }
-      appendRecallCards(box, "Playbook outcome memories", state.playbookRecall);
-    }
-
-    function fillMemoryDeals() {
-      const sel = el("memDealSelect");
-      sel.innerHTML = "";
-      state.deals.forEach((d) => {
-        const opt = document.createElement("option");
-        opt.value = d.deal_id;
-        opt.textContent = dealLabel(d);
-        sel.appendChild(opt);
-      });
-      const current = el("dealSelect").value;
-      if (current) sel.value = current;
-    }
-
-    el("memDealSelect").addEventListener("change", () => loadMemoryData());
-
-    async function loadStats() {
-      const grid = el("statsGrid");
-      try {
-        const s = await fetchJson(API + "/stats");
-        grid.innerHTML = "";
-        const cards = [
-          [s.deals, "deals"],
-          [s.calls, "calls saved"],
-          [s.outcomes, "outcomes logged"],
-          [s.pending_sync, "pending Hindsight sync"],
-          [s.at_risk, "at-risk deals"],
-          [s.top_tactic_label || "—", "top tactic" + (s.top_tactic ? ": " + s.top_tactic : "")],
-        ];
-        cards.forEach(([num, lbl]) => {
-          const div = document.createElement("div");
-          div.className = "stat";
-          const n = document.createElement("div");
-          n.className = "num";
-          n.textContent = num == null ? "—" : String(num);
-          const l = document.createElement("div");
-          l.className = "lbl";
-          l.textContent = lbl;
-          div.appendChild(n);
-          div.appendChild(l);
-          grid.appendChild(div);
-        });
-      } catch (e) {
-        grid.innerHTML = "";
-        const p = document.createElement("p");
-        p.className = "err";
-        p.textContent = "Stats unavailable: " + e.message;
-        grid.appendChild(p);
-      }
-    }
-
-    function pill(text, cls) {
-      const s = document.createElement("span");
-      s.className = "pill" + (cls ? " " + cls : "");
-      s.textContent = text;
-      return s;
-    }
-
-    async function loadMemoryData() {
-      const dealId = el("memDealSelect").value;
-      const timeline = el("memTimeline");
-      const recall = el("memRecall");
-      if (!dealId) return;
-      try {
-        const data = await fetchJson(API + "/memory/" + encodeURIComponent(dealId));
-        timeline.innerHTML = "";
-        recall.innerHTML = "";
-
-        const callsTitle = document.createElement("h3");
-        callsTitle.textContent = "Calls";
-        timeline.appendChild(callsTitle);
-        const callList = document.createElement("ul");
-        callList.className = "timeline";
-        (data.calls || []).forEach((c) => {
-          const li = document.createElement("li");
-          const head = document.createElement("div");
-          head.textContent = `Call #${c.call_number} — ${c.buyer_role || "Buyer"} `;
-          head.appendChild(pill(c.synced ? "in Hindsight" : "pending sync", c.synced ? "ok" : "warn"));
-          li.appendChild(head);
-          const meta = document.createElement("div");
-          meta.className = "meta";
-          meta.textContent = `${c.timestamp} · objections: ${(c.objections || []).join(", ") || "none"}`;
-          li.appendChild(meta);
-          const snip = document.createElement("div");
-          snip.className = "snippet";
-          snip.textContent = (c.transcript || "").slice(0, 160) + ((c.transcript || "").length > 160 ? "…" : "");
-          li.appendChild(snip);
-          callList.appendChild(li);
-        });
-        if (!(data.calls || []).length) {
-          const li = document.createElement("li");
-          li.className = "empty";
-          li.textContent = "No calls saved for this deal yet.";
-          callList.appendChild(li);
-        }
-        timeline.appendChild(callList);
-
-        const sugTitle = document.createElement("h3");
-        sugTitle.textContent = "Suggestions and outcomes";
-        timeline.appendChild(sugTitle);
-        const sugList = document.createElement("ul");
-        sugList.className = "timeline";
-        (data.suggestions || []).forEach((s) => {
-          const li = document.createElement("li");
-          const head = document.createElement("div");
-          head.textContent = `${s.objection_type} → ${s.tactic_id}`;
-          if (s.has_outcome) {
-            head.appendChild(pill(`${s.result}${s.used ? "" : " (not used)"}`, s.result === "won" || s.result === "advanced" ? "ok" : "bad"));
-          } else {
-            head.appendChild(pill("open", "warn"));
-          }
-          li.appendChild(head);
-          const meta = document.createElement("div");
-          meta.className = "meta";
-          meta.textContent = s.suggestion_id + (s.note ? " · " + s.note : "");
-          li.appendChild(meta);
-          sugList.appendChild(li);
-        });
-        if (!(data.suggestions || []).length) {
-          const li = document.createElement("li");
-          li.className = "empty";
-          li.textContent = "No suggestions recorded yet.";
-          sugList.appendChild(li);
-        }
-        timeline.appendChild(sugList);
-
-        if (data.no_memory) {
-          const p = document.createElement("p");
-          p.className = "note";
-          p.textContent = "Hindsight memory unavailable. " + (data.errors || []).join(" | ");
-          recall.appendChild(p);
-        } else {
-          appendRecallCards(recall, `Deal bank deal-${dealId}`, data.deal_recall);
-          appendRecallCards(recall, "Playbook bank playbook-outcomes", data.playbook_recall);
-        }
-      } catch (e) {
-        timeline.innerHTML = "";
-        recall.innerHTML = "";
-        const p = document.createElement("p");
-        p.className = "err";
-        p.textContent = "Memory view unavailable: " + e.message;
-        recall.appendChild(p);
-      }
-    }
-
-    el("syncBtn").addEventListener("click", async () => {
-      el("syncBtn").disabled = true;
-      loading(true, el("syncLoading"));
-      setText(el("syncMessage"), "Syncing pending calls and outcomes to Hindsight…");
-      try {
-        const res = await fetchJson(API + "/sync/retry", { method: "POST" });
-        const s = res.summary || {};
-        let text;
-        if (s.ok) {
-          text = `Done. Synced ${s.calls_synced} call(s) and ${s.outcomes_synced} outcome(s). Pending: ${s.pending}.`;
-        } else {
-          text = `Partial sync. Synced ${s.calls_synced || 0} call(s) and ${s.outcomes_synced || 0} outcome(s). Pending: ${s.pending}. ${s.error || ""}`;
-        }
-        setText(el("syncMessage"), text);
-        loadStats();
-        loadPlaybook();
-        loadMemoryData();
-      } catch (e) {
-        setText(el("syncMessage"), "Sync failed: " + e.message);
-      } finally {
-        el("syncBtn").disabled = false;
-        loading(false, el("syncLoading"));
-      }
-    });
-
-    // ---- init ----
-
-    loadDeals();
-  </script>
+  <script type="module" src="/static/js/app.js"></script>
 </body>
 </html>
