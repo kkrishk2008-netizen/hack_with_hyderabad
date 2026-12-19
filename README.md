@@ -120,7 +120,7 @@ deals.
 6. The user logs the outcome in **Log an outcome**. `POST /outcome` writes
    SQLite first, then retains the outcome to Hindsight, then returns the new
    ranking.
-7. **Memory & Learning** shows what SQLite stores for a deal and what
+7. **Memory** shows what SQLite stores for a deal and what
    Hindsight recalls, so the change in recommendations is observable.
 8. `POST /sync/retry` (or **Sync pending memories**) sends rows with
    `synced = 0` to Hindsight.
@@ -190,7 +190,7 @@ Hindsight or Groq failures). Secrets are never logged.
    evidence now includes the updated ranking and the recalled D01 failure, so
    the brief can avoid repeating the failed tactic.
 4. **Repeated interactions:** Each new call, outcome, and failure reason is
-   remembered and recalled. The **Memory & Learning** tab lets judges see the
+   remembered and recalled. The **Memory** tab lets judges see the
    stored calls, sync status, and recalled Hindsight memories at each step.
 
 ## Tests

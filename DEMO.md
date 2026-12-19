@@ -15,8 +15,8 @@ objection. Open suggestion: `soc2_case_study` (currently #1 with 3 of 3).
 .venv/bin/python main.py
 ```
 
-Open `http://127.0.0.1:8000/` in the browser. Keep the **Tactics & Playbook**
-and **Memory & Learning** tabs closed until the script calls for them.
+Open `http://127.0.0.1:8000/` in the browser. Keep the **Playbook** and
+**Memory** tabs closed until the script calls for them.
 
 ## 0:00–0:10 — The problem
 
@@ -28,8 +28,13 @@ does not know this deal's history. This agent does."
 
 ## 0:10–0:25 — Interaction 1: the agent remembers
 
-D01 is already selected and its transcript is filled in. Turn **Memory ON**.
-Press **Generate brief**.
+D01 is already selected and its latest transcript is filled in. Add one new
+line to the transcript, for example:
+
+> Please also share your SOC 2 Type II report and a sandbox POC plan.
+
+This makes it a new call (the same transcript is not saved twice). Turn
+**Memory ON**, then press **Generate brief**.
 
 Point at the result:
 
@@ -40,8 +45,8 @@ Point at the result:
 
 ## 0:25–0:45 — Log the outcome, ranking changes
 
-In the brief, press **Log outcome** on the rebuttal, set **Result = lost** and
-**Used = yes**, note:
+In the brief, press **Log outcome** on the **SOC 2 case study** rebuttal, set
+**Result = lost** and **Used = yes**, note:
 
 > CISO rejected the SOC 2 summary and asked for a sandbox POC before approving
 
@@ -49,7 +54,7 @@ Press **Log outcome**. Say:
 
 "SQLite is the source of truth. One logged loss changes the ranking."
 
-Open **Tactics & Playbook**:
+Open **Playbook**:
 
 - `pilot_offer` is now #1: **4 of 5 (80%)**.
 - `soc2_case_study` dropped to #2: **3 of 4 (75%)**, with the failure reason
@@ -58,9 +63,9 @@ Open **Tactics & Playbook**:
 
 ## 0:45–0:55 — Interaction 2: the agent learns
 
-Open **Memory & Learning**. Show:
+Open **Memory**. Show:
 
-- Stats: calls saved, outcomes logged, pending sync, top tactic.
+- The sync line: calls and outcomes in SQLite, and pending sync.
 - **Deal memory in SQLite**: Call #3 with an **in Hindsight** badge, open and
   logged suggestions, the new outcome.
 - **Recalled from Hindsight**: fresh memory text from `deal-D01` and
@@ -78,14 +83,14 @@ similar security objection.
 recalls memory on each brief, and reflects on the playbook when asked. You
 can watch it learn in the Memory tab."
 
-## Backup: Ask the Playbook
+## Backup: Ask the Agent
 
-In **Tactics & Playbook**, ask:
+Open **Ask Agent** and ask:
 
 > What works when the CISO raises a security objection?
 
-Press **Ask**. The answer cites `soc2_case_study`, `sandbox_poc`, real deals
-(D06, D10, D15), and the new D01 failure.
+Press the **Send** button. The answer cites `soc2_case_study`, `sandbox_poc`,
+real deals (D06, D10, D15), and the new D01 failure.
 
 ## At-risk deals (optional)
 

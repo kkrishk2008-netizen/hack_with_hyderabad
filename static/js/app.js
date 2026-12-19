@@ -30,6 +30,7 @@ const state = {
   dealsLoaded: false,
   suggestions: [],
   transcriptSeq: 0,
+  playbookSeq: 0,
   briefInFlight: false,
   outcomeInFlight: false,
   askInFlight: false,
@@ -346,19 +347,16 @@ async function loadLeaders() {
   clear(box).appendChild(skeletonBlock(4));
   try {
     const res = await api.playbook();
-    state.ranking = res.ranking || [];
-    state.playbookRecall = res.playbook_recall || null;
-    state.noMemory = !!res.no_memory;
-    renderLeaders();
+    renderLeaders(res.ranking || []);
   } catch (e) {
     clear(box).appendChild(errorState("Could not load playbook: " + e.message));
   }
 }
 
-function renderLeaders() {
+function renderLeaders(ranking) {
   const box = el("leadersList");
   clear(box);
-  const top = state.ranking.filter((t) => t.total > 0).slice(0, 4);
+  const top = ranking.filter((t) => t.total > 0).slice(0, 4);
   if (!top.length) {
     box.appendChild(emptyState("playbook", "No ranking yet", "Log outcomes on suggestions to build the ranking."));
     return;
@@ -952,6 +950,7 @@ async function handleOutcomeSubmit(e) {
    ========================================================================== */
 
 async function loadPlaybook() {
+  const seq = ++state.playbookSeq;
   const list = el("tacticsList");
   const card = list.closest(".card");
   if (card) {
@@ -959,13 +958,14 @@ async function loadPlaybook() {
   }
   try {
     const res = await api.playbook(state.objectionFilter);
+    if (seq !== state.playbookSeq) return;
     state.ranking = res.ranking || [];
     state.playbookRecall = res.playbook_recall || null;
     state.noMemory = !!res.no_memory;
     renderTactics();
     renderPlaybookMemories();
-    renderLeaders();
   } catch (e) {
+    if (seq !== state.playbookSeq) return;
     clear(list).appendChild(errorState("Could not load tactics: " + e.message, () => loadPlaybook()));
     clear(el("playbookMemories")).appendChild(
       h("div", { class: "alert bad" }, icon("alert"), h("span", { text: "Recalled memories unavailable: " + e.message }))
