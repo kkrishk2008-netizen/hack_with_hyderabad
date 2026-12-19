@@ -2,7 +2,7 @@
 
 import { api } from "./api.js";
 import {
-  el, h, clear, icon, toast, copyText, fmtDateTime, fmtTime, fmtRelative, money,
+  el, h, clear, icon, toast, copyText, fmtDateTime, fmtDate, fmtTime, fmtRelative, money,
   setBusy, openModal, closeModal, confirmDialog, skeletonBlock,
   tacticLabel, objectionLabel,
 } from "./ui.js";
@@ -28,6 +28,7 @@ const state = {
   view: "overview",
   deals: [],
   dealsLoaded: false,
+  dealsPromise: null,
   suggestions: [],
   transcriptSeq: 0,
   playbookSeq: 0,
@@ -39,11 +40,53 @@ const state = {
   playbookRecall: null,
   noMemory: false,
   objectionFilter: "",
+  playbookMode: "ranking",
+  compareIds: [],
+  activityFilter: "all",
+  activityEvents: [],
   stats: null,
   chat: loadChat(),
+  chatSuggestions: SUGGESTED_PROMPTS.slice(),
+  chatSuggestionsLoaded: false,
   lastBrief: null,
   memorySearchQuery: "",
+  currentDealId: "",
+  currentCallNumber: null,
+  currentBuyerRole: "",
 };
+
+/* ==========================================================================
+   Helpers
+   ========================================================================== */
+
+function currentDeal(dealId) {
+  return (state.deals || []).find((d) => d.deal_id === dealId) || null;
+}
+
+function samplePct(label) {
+  const m = /^(\d+)\s+of\s+(\d+)$/.exec(String(label || "").trim());
+  if (!m) return null;
+  const total = Number(m[2]);
+  if (!total) return null;
+  return Math.round((Number(m[1]) / total) * 100);
+}
+
+function emptyState(iconName, title, message, actionLabel, onAction) {
+  return h("div", { class: "empty-state" },
+    h("div", { class: "empty-ico" }, icon(iconName)),
+    h("strong", { text: title }),
+    message ? h("p", { text: message }) : null,
+    actionLabel ? h("button", { class: "btn secondary sm", type: "button", onclick: onAction }, actionLabel) : null
+  );
+}
+
+function errorState(message, retry) {
+  return h("div", { style: { padding: "14px 18px" } },
+    h("div", { class: "alert bad" }, icon("alert"), h("span", { text: message }),
+      retry ? h("button", { class: "btn secondary sm", type: "button", style: { marginLeft: "auto" }, onclick: retry }, "Retry") : null
+    )
+  );
+}
 
 /* ==========================================================================
    Chat persistence
@@ -123,7 +166,10 @@ function loadViewData(view) {
   else if (view === "playbook") loadPlaybook();
   else if (view === "memory") refreshMemoryView();
   else if (view === "agent") ensureDeals();
-  else if (view === "chat") renderChat();
+  else if (view === "chat") {
+    renderChat();
+    if (!state.chatSuggestionsLoaded) loadChatSuggestions();
+  }
 }
 
 function openSidebar() {
@@ -151,10 +197,11 @@ async function refreshOverview() {
 async function loadStats() {
   const grid = el("overviewStats");
   const flow = el("memoryFlow");
+  if (!grid) return;
   if (!state.stats) {
     clear(grid);
     for (let i = 0; i < 6; i += 1) grid.appendChild(h("div", { class: "skeleton sk-card" }));
-    clear(flow).appendChild(h("div", { class: "skeleton sk-card", style: { gridColumn: "1 / -1" } }));
+    if (flow) clear(flow).appendChild(h("div", { class: "skeleton sk-card", style: { gridColumn: "1 / -1" } }));
   }
   try {
     const s = await api.stats();
@@ -162,19 +209,20 @@ async function loadStats() {
     setConnection(true, "Connected");
     renderStats(s);
     renderMemoryFlow(s);
+    renderNextActions(s);
     updatePendingUi(s);
   } catch (e) {
     setConnection(false, "API offline");
-    clear(grid).appendChild(
+    if (grid) clear(grid).appendChild(
       h("div", { class: "alert bad", style: { gridColumn: "1 / -1" } }, icon("alert"), h("span", { text: "Could not load stats: " + e.message }))
     );
-    clear(flow).appendChild(h("div", { class: "alert bad", style: { gridColumn: "1 / -1" } }, icon("alert"), h("span", { text: "Stats unavailable: " + e.message })));
+    if (flow) clear(flow).appendChild(h("div", { class: "alert bad", style: { gridColumn: "1 / -1" } }, icon("alert"), h("span", { text: "Stats unavailable: " + e.message })));
   }
 }
 
 function statCard({ label, value, foot, iconName, tone, small, onClick, actionLabel }) {
   const isButton = typeof onClick === "function";
-  const node = h(
+  return h(
     isButton ? "button" : "div",
     {
       class: "stat-card",
@@ -190,11 +238,11 @@ function statCard({ label, value, foot, iconName, tone, small, onClick, actionLa
     h("div", { class: "stat-num" + (small ? " small" : ""), text: value == null ? "—" : String(value) }),
     foot ? h("div", { class: "stat-foot", text: foot }) : null
   );
-  return node;
 }
 
 function renderStats(s) {
   const grid = el("overviewStats");
+  if (!grid) return;
   clear(grid);
   const cards = [
     {
@@ -219,7 +267,7 @@ function renderStats(s) {
     {
       label: "At-risk deals", value: s.at_risk, foot: "Flagged by the risk rules", iconName: "alert", tone: "red",
       onClick: () => {
-        const target = el("risksList").closest(".card");
+        const target = el("risksList");
         if (target) target.scrollIntoView({ behavior: "smooth", block: "start" });
       },
       actionLabel: "Jump to at-risk deals",
@@ -235,19 +283,27 @@ function renderStats(s) {
 }
 
 function renderMemoryFlow(s) {
-  const flow = clear(el("memoryFlow"));
+  const flow = el("memoryFlow");
+  if (!flow) return;
+  clear(flow);
   const steps = [
     {
+      tone: "",
+      iconName: "database",
       kicker: "Source of truth · SQLite",
       value: `${s.calls} calls · ${s.outcomes} outcomes`,
       desc: `${s.synced_calls ?? 0} calls and ${s.synced_outcomes ?? 0} outcomes synced`,
     },
     {
+      tone: "mem",
+      iconName: "memory",
       kicker: "Long-term memory · Hindsight",
       value: s.pending_sync === 0 ? "Fully synced" : `${s.pending_sync} pending sync`,
       desc: "Banks: deal-<id> and playbook-outcomes",
     },
     {
+      tone: "rank",
+      iconName: "trend",
       kicker: "Ranking · used outcomes",
       value: s.top_tactic ? tacticLabel(s.top_tactic) : "—",
       desc: s.top_tactic ? `Sample: ${s.top_tactic_label}` : "No used outcomes yet",
@@ -255,10 +311,71 @@ function renderMemoryFlow(s) {
   ];
   steps.forEach((step) => {
     flow.appendChild(
-      h("div", { class: "flow-step" },
-        h("div", { class: "flow-kicker", text: step.kicker }),
-        h("div", { class: "flow-value", text: step.value }),
-        h("div", { class: "flow-desc", text: step.desc })
+      h("div", { class: "flow-step " + step.tone },
+        h("span", { class: "flow-step-ico" }, icon(step.iconName)),
+        h("div", {},
+          h("div", { class: "flow-kicker", text: step.kicker }),
+          h("div", { class: "flow-value", text: step.value }),
+          h("div", { class: "flow-desc", text: step.desc })
+        )
+      )
+    );
+  });
+}
+
+function renderNextActions(s) {
+  const box = el("nextActions");
+  if (!box) return;
+  clear(box);
+  const items = [];
+  if (s.pending_sync > 0) {
+    items.push({
+      tone: "warn", iconName: "refresh",
+      title: `Sync ${s.pending_sync} pending memor${s.pending_sync === 1 ? "y" : "ies"}`,
+      desc: "Rows saved in SQLite are waiting for Hindsight.",
+      label: "Open sync", onClick: () => navigate("memory"),
+    });
+  }
+  if (s.at_risk > 0) {
+    items.push({
+      tone: "warn", iconName: "alert",
+      title: `Review ${s.at_risk} at-risk deal${s.at_risk === 1 ? "" : "s"}`,
+      desc: "Check stale contacts, open objections, and competitors.",
+      label: "View list", onClick: () => {
+        const target = el("risksList");
+        if (target) target.scrollIntoView({ behavior: "smooth", block: "start" });
+      },
+    });
+  }
+  if (s.top_tactic) {
+    items.push({
+      tone: "", iconName: "trend",
+      title: `Lead with ${tacticLabel(s.top_tactic)}`,
+      desc: `Top SQLite tactic · sample ${s.top_tactic_label || "—"}.`,
+      label: "Open playbook", onClick: () => navigate("playbook"),
+    });
+  }
+  items.push({
+    tone: "mem", iconName: "spark",
+    title: "Build a pre-call brief",
+    desc: "Recall deal memory and playbook outcomes before the next call.",
+    label: "New brief", onClick: () => navigate("agent"),
+  });
+  items.push({
+    tone: "", iconName: "chat",
+    title: "Ask the playbook agent",
+    desc: "Reflect over real outcomes and failure reasons.",
+    label: "Open chat", onClick: () => navigate("chat"),
+  });
+  items.forEach((it) => {
+    box.appendChild(
+      h("div", { class: "action-item" },
+        h("span", { class: "action-ico " + it.tone }, icon(it.iconName)),
+        h("div", { class: "action-main" },
+          h("div", { class: "action-title", text: it.title }),
+          h("div", { class: "action-desc", text: it.desc })
+        ),
+        h("button", { class: "btn secondary sm", type: "button", onclick: it.onClick }, it.label)
       )
     );
   });
@@ -266,58 +383,61 @@ function renderMemoryFlow(s) {
 
 async function loadActivity() {
   const box = el("activityList");
+  if (!box) return;
   clear(box).appendChild(skeletonBlock(4));
   try {
     const events = await api.activity();
-    clear(box);
-    if (!events.length) {
-      box.appendChild(emptyState("inbox", "No activity yet", "Generate a brief or log an outcome to see recent interactions here."));
-      return;
-    }
-    const list = h("ul", { class: "activity-list" });
-    events.slice(0, 12).forEach((ev) => {
-      const isOutcome = ev.kind === "outcome";
-      list.appendChild(
-        h("li", { class: "activity-item" },
-          h("span", { class: "activity-ico" + (isOutcome ? " outcome" : "") }, icon(isOutcome ? "target" : "phone")),
-          h("div", { class: "activity-main" },
-            h("div", { class: "activity-title", text: ev.title }),
-            h("div", { class: "activity-detail", text: ev.detail }),
-            h("div", { class: "activity-meta" },
-              h("span", { text: `${ev.deal_id} · ${ev.company}` }),
-              h("span", { text: fmtRelative(ev.timestamp), title: fmtDateTime(ev.timestamp) }),
-              h("span", { class: "badge " + (ev.synced ? "ok" : "warn"), text: ev.synced ? "in Hindsight" : "pending sync" })
-            )
-          )
-        )
-      );
-    });
-    box.appendChild(list);
+    state.activityEvents = events || [];
+    renderActivity();
   } catch (e) {
-    clear(box).appendChild(errorState("Could not load recent activity: " + e.message));
+    clear(box).appendChild(errorState("Could not load recent activity: " + e.message, () => loadActivity()));
   }
 }
 
-function emptyState(iconName, title, message, actionLabel, onAction) {
-  return h("div", { class: "empty-state" },
-    h("div", { class: "empty-ico" }, icon(iconName)),
-    h("strong", { text: title }),
-    message ? h("p", { text: message }) : null,
-    actionLabel ? h("button", { class: "btn secondary sm", type: "button", onclick: onAction }, actionLabel) : null
-  );
-}
-
-function errorState(message, retry) {
-  const node = h("div", { style: { padding: "14px 18px" } },
-    h("div", { class: "alert bad" }, icon("alert"), h("span", { text: message }),
-      retry ? h("button", { class: "btn secondary sm", type: "button", style: { marginLeft: "auto" }, onclick: retry }, "Retry") : null
-    )
-  );
-  return node;
+function renderActivity() {
+  const box = el("activityList");
+  if (!box) return;
+  clear(box);
+  const all = state.activityEvents || [];
+  const events = state.activityFilter === "all" ? all : all.filter((ev) => ev.kind === state.activityFilter);
+  if (!all.length) {
+    box.appendChild(emptyState("inbox", "No activity yet", "Generate a brief or log an outcome to see recent interactions here.", "Generate a brief", () => navigate("agent")));
+    return;
+  }
+  if (!events.length) {
+    box.appendChild(emptyState("inbox", "Nothing in this filter", "Try another filter to see recent calls or outcomes."));
+    return;
+  }
+  const list = h("ul", { class: "activity-list" });
+  events.slice(0, 12).forEach((ev) => {
+    const isOutcome = ev.kind === "outcome";
+    list.appendChild(
+      h("li", { class: "activity-item" },
+        h("span", { class: "activity-ico" + (isOutcome ? " outcome" : "") }, icon(isOutcome ? "target" : "phone")),
+        h("div", { class: "activity-main" },
+          h("div", { class: "activity-title", text: ev.title }),
+          h("div", { class: "activity-detail", text: ev.detail }),
+          h("div", { class: "activity-meta" },
+            h("span", { text: `${ev.deal_id} · ${ev.company}` }),
+            h("span", { text: fmtRelative(ev.timestamp), title: fmtDateTime(ev.timestamp) }),
+            h("span", { class: "badge " + (ev.synced ? "ok" : "warn"), text: ev.synced ? "in Hindsight" : "pending sync" })
+          )
+        ),
+        h("button", {
+          class: "btn ghost sm", type: "button",
+          title: `Open brief for ${ev.deal_id}`,
+          "aria-label": `Open pre-call brief for ${ev.deal_id}`,
+          onclick: () => openBriefForDeal(ev.deal_id),
+        }, "Brief")
+      )
+    );
+  });
+  box.appendChild(list);
 }
 
 async function loadRisks() {
   const box = el("risksList");
+  if (!box) return;
   clear(box).appendChild(skeletonBlock(4));
   try {
     const risks = await api.risks();
@@ -331,30 +451,41 @@ async function loadRisks() {
         h("div", { class: "risk-item" },
           h("div", { class: "risk-main" },
             h("div", { class: "risk-title", text: `${r.deal_id} — ${r.company}` }),
-            h("div", { class: "risk-reasons", text: (r.reasons || []).join("; ") })
+            h("div", { class: "risk-reasons" },
+              (r.reasons || []).map((reason) => h("span", { class: "reason-chip", text: reason }))
+            )
           ),
-          r.stage ? h("span", { class: "badge bad", text: r.stage }) : null
+          h("div", { class: "risk-actions" },
+            r.stage ? h("span", { class: "badge bad", text: r.stage }) : null,
+            h("button", {
+              class: "btn secondary sm", type: "button",
+              "aria-label": `Open brief for ${r.deal_id} ${r.company}`,
+              onclick: () => openBriefForDeal(r.deal_id),
+            }, "Brief")
+          )
         )
       );
     });
   } catch (e) {
-    clear(box).appendChild(errorState("Could not load at-risk deals: " + e.message));
+    clear(box).appendChild(errorState("Could not load at-risk deals: " + e.message, () => loadRisks()));
   }
 }
 
 async function loadLeaders() {
   const box = el("leadersList");
+  if (!box) return;
   clear(box).appendChild(skeletonBlock(4));
   try {
     const res = await api.playbook();
     renderLeaders(res.ranking || []);
   } catch (e) {
-    clear(box).appendChild(errorState("Could not load playbook: " + e.message));
+    clear(box).appendChild(errorState("Could not load playbook: " + e.message, () => loadLeaders()));
   }
 }
 
 function renderLeaders(ranking) {
   const box = el("leadersList");
+  if (!box) return;
   clear(box);
   const top = ranking.filter((t) => t.total > 0).slice(0, 4);
   if (!top.length) {
@@ -389,7 +520,7 @@ function renderLeaders(ranking) {
 }
 
 /* ==========================================================================
-   Deals + transcript
+   Deals + transcript + deal context
    ========================================================================== */
 
 function sortDeals(deals) {
@@ -426,6 +557,7 @@ async function loadDeals() {
 async function doLoadDeals() {
   const sel = el("dealSelect");
   const memSel = el("memDealSelect");
+  if (!sel) return;
   clear(sel).appendChild(h("option", { value: "", text: "Loading deals…" }));
   try {
     const deals = sortDeals(await api.deals());
@@ -434,21 +566,23 @@ async function doLoadDeals() {
     setConnection(true, "Connected");
 
     clear(sel);
-    clear(memSel);
+    if (memSel) clear(memSel);
     deals.forEach((d) => {
       sel.appendChild(h("option", { value: d.deal_id, text: dealLabel(d) }));
-      memSel.appendChild(h("option", { value: d.deal_id, text: dealLabel(d) }));
+      if (memSel) memSel.appendChild(h("option", { value: d.deal_id, text: dealLabel(d) }));
     });
     if (!deals.length) {
       sel.appendChild(h("option", { value: "", text: "(no deals seeded)" }));
-      memSel.appendChild(h("option", { value: "", text: "(no deals seeded)" }));
+      if (memSel) memSel.appendChild(h("option", { value: "", text: "(no deals seeded)" }));
       toast("No deals found. Run reset.py to seed demo data.", "bad");
+      renderDealContext("");
       return;
     }
     const demo = deals.find((d) => DEMO_DEALS.includes(d.deal_id));
     const initial = demo ? demo.deal_id : deals[0].deal_id;
     sel.value = initial;
-    memSel.value = initial;
+    if (memSel) memSel.value = initial;
+    renderDealContext(initial);
     await loadTranscript(initial);
   } catch (e) {
     state.dealsLoaded = false;
@@ -459,9 +593,32 @@ async function doLoadDeals() {
   }
 }
 
+async function openBriefForDeal(dealId) {
+  navigate("agent");
+  await ensureDeals();
+  const sel = el("dealSelect");
+  if (dealId && sel && sel.value !== dealId) {
+    sel.value = dealId;
+    const memSel = el("memDealSelect");
+    if (memSel && memSel.value !== dealId) memSel.value = dealId;
+    await loadTranscript(dealId);
+  }
+}
+
+async function openMemoryForDeal(dealId) {
+  navigate("memory");
+  await ensureDeals();
+  const memSel = el("memDealSelect");
+  if (memSel && dealId && memSel.value !== dealId) memSel.value = dealId;
+  if (memSel && memSel.value) await loadMemoryData();
+}
+
 async function loadTranscript(dealId) {
   if (!dealId) return;
   const seq = ++state.transcriptSeq;
+  state.currentDealId = dealId;
+  state.currentCallNumber = null;
+  state.currentBuyerRole = "";
   el("transcript").value = "";
   el("buyerRole").value = "";
   updateTranscriptCount();
@@ -469,20 +626,94 @@ async function loadTranscript(dealId) {
   renderSuggestions();
   el("outcomeDealId").value = dealId;
   setTranscriptFieldInvalid(false);
+  showBriefError("");
+  renderDealContext(dealId);
   try {
     const data = await api.transcript(dealId);
     if (seq !== state.transcriptSeq) return;
+    state.currentCallNumber = data.call_number || null;
+    state.currentBuyerRole = data.buyer_role || "";
     el("transcript").value = data.transcript || "";
     el("buyerRole").value = data.buyer_role || "";
     el("outcomeDealId").value = dealId;
     updateTranscriptCount();
     state.suggestions = data.suggestions || [];
     renderSuggestions();
+    renderDealContext(dealId, data);
   } catch (e) {
     if (seq !== state.transcriptSeq) return;
     toast("Could not load transcript: " + e.message, "bad");
     showBriefError("Could not load transcript for " + dealId + ": " + e.message);
   }
+}
+
+function renderDealContext(dealId, transcriptData) {
+  const box = el("dealContext");
+  if (!box) return;
+  clear(box);
+  const deal = currentDeal(dealId);
+  if (!deal) {
+    box.appendChild(
+      h("div", { class: "deal-ctx-head" },
+        h("div", {},
+          h("div", { class: "deal-kicker", text: "Deal context" }),
+          h("div", { class: "deal-company", text: "Select a deal" })
+        )
+      )
+    );
+    box.appendChild(h("p", { class: "subtle", style: { marginTop: "8px" }, text: "Deal details and open suggestions will appear here." }));
+    return;
+  }
+  const info = transcriptData || (dealId === state.currentDealId
+    ? { call_number: state.currentCallNumber, buyer_role: state.currentBuyerRole }
+    : null);
+  const callNumber = info ? info.call_number : null;
+  const buyerRole = info ? info.buyer_role : "";
+  const openCount = state.suggestions.length;
+
+  box.appendChild(
+    h("div", { class: "deal-ctx-head" },
+      h("div", {},
+        h("div", { class: "deal-kicker", text: `Deal context · ${deal.deal_id}` }),
+        h("div", { class: "deal-company", text: deal.company })
+      ),
+      h("div", { class: "chip-row" },
+        deal.stage ? h("span", { class: "badge accent", text: deal.stage }) : null,
+        openCount ? h("span", { class: "badge warn", text: `${openCount} open suggestion${openCount === 1 ? "" : "s"}` }) : null
+      )
+    )
+  );
+
+  const cells = [
+    { label: "Deal value", value: money(deal.value_usd ?? deal.deal_value_usd) },
+    { label: "Last contact", value: fmtDate(deal.last_contact_at) },
+    { label: "Buyer role", value: buyerRole || "—" },
+    { label: "Latest call", value: callNumber ? `Call #${callNumber}` : "No calls yet" },
+  ];
+  box.appendChild(
+    h("div", { class: "deal-meta-grid" },
+      cells.map((c) => h("div", { class: "meta-cell" },
+        h("div", { class: "meta-label", text: c.label }),
+        h("div", { class: "meta-value", text: c.value })
+      ))
+    )
+  );
+
+  const chips = [];
+  if (deal.competitor_mentioned) {
+    chips.push(h("span", { class: "badge bad", text: `Competitor: ${deal.competitor_mentioned}` }));
+  }
+  (state.suggestions || []).forEach((s) => {
+    chips.push(h("span", { class: "badge", text: `${objectionLabel(s.objection_type)} → ${tacticLabel(s.tactic_id)}` }));
+  });
+  if (chips.length) box.appendChild(h("div", { class: "chip-row" }, chips));
+
+  box.appendChild(
+    h("div", { class: "row", style: { marginTop: "12px" } },
+      h("button", { class: "btn secondary sm", type: "button", onclick: () => openMemoryForDeal(dealId) }, icon("memory"), "View deal memory"),
+      h("button", { class: "btn ghost sm", type: "button", onclick: () => navigate("chat") }, icon("chat"), "Ask the agent")
+    )
+  );
 }
 
 function updateTranscriptCount() {
@@ -496,6 +727,7 @@ function setTranscriptFieldInvalid(invalid) {
 
 function renderSuggestions() {
   const box = el("suggestionsBox");
+  if (!box) return;
   clear(box);
   if (!state.suggestions || !state.suggestions.length) {
     box.hidden = true;
@@ -532,6 +764,7 @@ function renderSuggestions() {
 
 function showBriefError(message) {
   const box = el("briefError");
+  if (!box) return;
   box.textContent = message || "";
   box.hidden = !message;
 }
@@ -543,7 +776,12 @@ function renderBriefEmpty() {
       emptyState(
         "spark",
         "Your brief will appear here",
-        "The agent extracts objections, recalls Hindsight memories when Memory is ON, and drafts rebuttals from SQLite rankings."
+        "The agent extracts objections, recalls Hindsight memories when Memory is ON, and drafts rebuttals from SQLite rankings.",
+        "Reload transcript",
+        async () => {
+          await ensureDeals();
+          if (el("dealSelect").value) loadTranscript(el("dealSelect").value);
+        }
       )
     )
   );
@@ -642,7 +880,7 @@ function renderBrief(res) {
 
   body.appendChild(
     h("div", { class: "row" },
-      h("span", { class: "badge accent", text: `Memory ${res.memory_mode === "on" ? "ON" : "OFF"}` }),
+      h("span", { class: "badge " + (res.memory_mode === "on" ? "mem" : "accent"), text: `Memory ${res.memory_mode === "on" ? "ON" : "OFF"}` }),
       res.no_memory
         ? h("span", { class: "badge warn", text: "Hindsight unavailable" })
         : totalRecalled > 0
@@ -661,7 +899,7 @@ function renderBrief(res) {
     );
   } else if (res.memory_mode === "on" && totalRecalled > 0) {
     body.appendChild(
-      h("div", { class: "alert accent" }, icon("spark"),
+      h("div", { class: "alert mem" }, icon("spark"),
         h("span", { text: `This response was influenced by ${dealCount} deal memor${dealCount === 1 ? "y" : "ies"} and ${playbookCount} playbook memor${playbookCount === 1 ? "y" : "ies"} recalled from Hindsight.` })
       )
     );
@@ -684,8 +922,9 @@ function renderBrief(res) {
   const objBlock = h("div", {});
   objBlock.appendChild(h("div", { class: "brief-block-title", text: `Objections extracted (${(b.objections || []).length})` }));
   if (b.objections && b.objections.length) {
+    const grid = h("div", { class: "objection-grid" });
     b.objections.forEach((o) => {
-      objBlock.appendChild(
+      grid.appendChild(
         h("div", { class: "objection-row" },
           h("span", { class: "objection-type", text: objectionLabel(o.objection_type) }),
           h("span", { class: "objection-quote", text: `“${o.buyer_phrasing}”` }),
@@ -693,6 +932,7 @@ function renderBrief(res) {
         )
       );
     });
+    objBlock.appendChild(grid);
   } else {
     objBlock.appendChild(h("p", { class: "subtle", text: "No objections were extracted from this transcript." }));
   }
@@ -705,13 +945,19 @@ function renderBrief(res) {
       const matched = (res.suggestions || []).find(
         (s) => s.objection_type === r.objection_type && s.tactic_id === r.tactic_id
       );
+      const pct = samplePct(r.sample_label);
       rebBlock.appendChild(
         h("div", { class: "rebuttal" },
           h("div", { class: "rebuttal-top" },
             h("span", { class: "badge accent", text: objectionLabel(r.objection_type) }),
             h("span", { class: "badge", text: tacticLabel(r.tactic_id) }),
-            h("span", { class: "badge", text: `sample: ${r.sample_label}` }),
-            r.thin_evidence ? h("span", { class: "badge warn", text: "thin evidence" }) : null
+            r.thin_evidence ? h("span", { class: "badge warn", text: "thin evidence" }) : null,
+            h("span", { class: "sample-meter" },
+              h("div", { class: "bar-track", role: "img", "aria-label": pct == null ? "No sample data" : `${pct}% win rate on ${r.sample_label}` },
+                h("div", { class: "bar-fill" + (pct != null && pct < 50 ? " warn" : ""), style: { width: (pct || 0) + "%" } })
+              ),
+              h("span", { class: "sample-label", text: r.sample_label || "—" })
+            )
           ),
           h("div", { class: "rebuttal-reply", text: r.rebuttal || "(no rebuttal given)" }),
           h("div", { class: "rebuttal-why", text: "Why it matters: " + (r.why_it_matters || "(not given)") }),
@@ -770,7 +1016,7 @@ function renderBrief(res) {
   }
 
   if (res.memory_mode === "on" && (res.deal_recall || res.playbook_recall)) {
-    const wrap = h("div", { class: "disclosure-body", style: { padding: "0" } });
+    const wrap = h("div", { class: "evidence-groups" });
     appendRecallGroup(wrap, "Deal memories recalled", res.deal_recall);
     appendRecallGroup(wrap, "Playbook memories recalled", res.playbook_recall);
     const details = h("details", { class: "disclosure", open: totalRecalled > 0 },
@@ -781,7 +1027,11 @@ function renderBrief(res) {
   }
 
   body.appendChild(
-    h("div", { class: "tiny", text: `Memory mode: ${res.memory_mode}${res.no_memory ? " · Hindsight unavailable" : ""}` })
+    h("div", { class: "row" },
+      h("button", { class: "btn secondary sm", type: "button", onclick: () => openMemoryForDeal(b.deal_id) }, icon("memory"), "Deal memory"),
+      h("button", { class: "btn ghost sm", type: "button", onclick: () => navigate("playbook") }, icon("playbook"), "Playbook"),
+      h("span", { class: "tiny", style: { marginLeft: "auto" }, text: `Memory mode: ${res.memory_mode}${res.no_memory ? " · Hindsight unavailable" : ""}` })
+    )
   );
 
   const card = h("div", { class: "card brief-card" }, header, body);
@@ -825,6 +1075,9 @@ async function handleBriefSubmit(e) {
     state.suggestions = res.suggestions || state.suggestions || [];
     renderBrief(res);
     renderSuggestions();
+    if (el("buyerRole").value.trim()) state.currentBuyerRole = el("buyerRole").value.trim();
+    if (res.saved_call) state.currentCallNumber = res.saved_call.call_number || state.currentCallNumber;
+    renderDealContext(dealId, { call_number: state.currentCallNumber, buyer_role: state.currentBuyerRole });
     if (res.brief) {
       toast(res.no_memory ? "Brief ready (Hindsight unavailable)" : "Brief ready", res.no_memory ? "info" : "ok");
     } else {
@@ -834,7 +1087,7 @@ async function handleBriefSubmit(e) {
     loadStats();
     loadActivity();
     loadPlaybook();
-    if (el("memDealSelect").value) loadMemoryData();
+    if (el("memDealSelect").value === dealId && state.view === "memory") loadMemoryData();
   } catch (err) {
     const msg = "Brief failed: " + err.message;
     showBriefError(msg);
@@ -929,10 +1182,10 @@ async function handleOutcomeSubmit(e) {
     loadPlaybook();
     loadStats();
     loadActivity();
-    if (el("memDealSelect").value) loadMemoryData();
-    if (state.lastBrief && state.lastBrief.brief && state.lastBrief.brief.deal_id === dealId) {
-      // Keep the visible brief unchanged; ranking panels refresh from the server.
-    }
+    loadRisks();
+    if (state.view === "overview") loadLeaders();
+    if (el("dealSelect").value) renderDealContext(el("dealSelect").value);
+    if (el("memDealSelect").value && state.view === "memory") loadMemoryData();
   } catch (err) {
     const box = el("outcomeError");
     box.textContent = "Outcome failed: " + err.message;
@@ -953,7 +1206,7 @@ async function loadPlaybook() {
   const seq = ++state.playbookSeq;
   const list = el("tacticsList");
   const card = list.closest(".card");
-  if (card) {
+  if (card && state.playbookMode === "ranking") {
     clear(list).appendChild(skeletonBlock(5));
   }
   try {
@@ -979,45 +1232,148 @@ function renderTactics() {
     ? `Winning tactics — ${objectionLabel(state.objectionFilter)}`
     : "Winning tactics";
   el("rankingHint").textContent = state.ranking.length
-    ? `${state.ranking.length} tactics`
+    ? `${state.ranking.length} tactics · ranked by success rate`
     : "Ranked by success rate";
 
   if (!state.ranking.length) {
     list.appendChild(emptyState("playbook", "No outcome data yet", "Run the seed data or log outcomes to populate rankings."));
     return;
   }
+  if (state.playbookMode === "compare") {
+    renderCompare(list);
+    return;
+  }
 
   state.ranking.forEach((t, index) => {
     const pct = t.success_rate == null ? null : Math.round(t.success_rate * 100);
     const issues = t.failure_reasons || [];
-    const item = h("div", { class: "tactic-item" },
-      h("div", { class: "tactic-rank", text: String(index + 1) }),
-      h("div", { class: "tactic-main" },
-        h("div", { class: "tactic-top" },
-          h("span", { class: "tactic-name", text: tacticLabel(t.tactic_id) }),
-          t.thin_evidence ? h("span", { class: "badge warn", text: "thin evidence" }) : null,
-          pct == null ? h("span", { class: "badge", text: "no data" }) : null
-        ),
-        h("div", { class: "tactic-sub", text: t.tactic_id }),
-        h("div", { class: "tactic-stats" },
-          h("div", { class: "bar-track", role: "img", "aria-label": pct == null ? "No data" : `${pct}% success rate` },
-            h("div", { class: "bar-fill" + (pct != null && pct < 50 ? " warn" : ""), style: { width: (pct || 0) + "%" } })
+    list.appendChild(
+      h("div", { class: "tactic-item" },
+        h("div", { class: "tactic-rank", text: String(index + 1) }),
+        h("div", { class: "tactic-main" },
+          h("div", { class: "tactic-top" },
+            h("span", { class: "tactic-name", text: tacticLabel(t.tactic_id) }),
+            t.thin_evidence ? h("span", { class: "badge warn", text: "thin evidence" }) : null,
+            pct == null ? h("span", { class: "badge", text: "no data" }) : null
           ),
-          h("span", { class: "tactic-rate", text: pct == null ? "No data" : pct + "%" }),
-          h("span", { class: "tiny", text: `${t.sample_label} used outcomes · ${t.wins} win${t.wins === 1 ? "" : "s"}` })
-        ),
-        issues.length
-          ? h("details", { class: "disclosure", style: { marginTop: "10px" } },
-              h("summary", { style: { padding: "6px 10px" } }, `Known issues (${issues.length})`),
-              h("div", { class: "disclosure-body" },
-                h("ul", { class: "evidence-list" }, issues.map((reason) => h("li", { text: reason })))
+          h("div", { class: "tactic-sub", text: t.tactic_id }),
+          h("div", { class: "tactic-stats" },
+            h("div", { class: "bar-track", role: "img", "aria-label": pct == null ? "No data" : `${pct}% success rate` },
+              h("div", { class: "bar-fill" + (pct != null && pct < 50 ? " warn" : ""), style: { width: (pct || 0) + "%" } })
+            ),
+            h("span", { class: "tactic-rate", text: pct == null ? "No data" : pct + "%" }),
+            h("span", { class: "tiny", text: `${t.sample_label} used outcomes · ${t.wins} win${t.wins === 1 ? "" : "s"}` })
+          ),
+          issues.length
+            ? h("details", { class: "disclosure", style: { marginTop: "10px" } },
+                h("summary", { style: { padding: "6px 10px" } }, `Known issues (${issues.length})`),
+                h("div", { class: "disclosure-body" },
+                  h("ul", { class: "evidence-list" }, issues.map((reason) => h("li", { text: reason })))
+                )
               )
-            )
-          : null
+            : null,
+          h("div", { class: "tactic-actions" },
+            h("button", {
+              class: "btn ghost sm", type: "button",
+              onclick: () => {
+                state.playbookMode = "compare";
+                syncPlaybookMode();
+                if (!state.compareIds.includes(t.tactic_id)) {
+                  state.compareIds = [...state.compareIds.slice(-1), t.tactic_id];
+                }
+                renderTactics();
+              },
+            }, icon("compare"), "Compare")
+          )
+        )
       )
     );
-    list.appendChild(item);
   });
+}
+
+function syncPlaybookMode() {
+  document.querySelectorAll("#playbookMode .seg").forEach((b) => {
+    b.classList.toggle("active", b.dataset.mode === state.playbookMode);
+  });
+}
+
+function renderCompare(list) {
+  const ids = state.ranking.map((t) => t.tactic_id);
+  let selected = (state.compareIds || []).filter((id) => ids.includes(id));
+  if (selected.length < 2) {
+    const preferred = state.ranking.filter((t) => t.total > 0).map((t) => t.tactic_id);
+    selected = preferred.slice(0, 2);
+    if (selected.length < 2) selected = ids.slice(0, 2);
+  }
+  state.compareIds = selected;
+
+  const picker = h("div", { class: "compare-picker", role: "group", "aria-label": "Choose tactics to compare" },
+    h("span", { class: "hint", text: "Pick up to 3 tactics to compare side by side. All numbers come from SQLite used outcomes." })
+  );
+  state.ranking.forEach((t) => {
+    const isSelected = state.compareIds.includes(t.tactic_id);
+    const disabled = !isSelected && state.compareIds.length >= 3;
+    picker.appendChild(
+      h("button", {
+        class: "compare-chip" + (isSelected ? " selected" : ""),
+        type: "button",
+        "aria-pressed": String(isSelected),
+        disabled,
+        onclick: () => {
+          if (isSelected) {
+            if (state.compareIds.length <= 1) return;
+            state.compareIds = state.compareIds.filter((id) => id !== t.tactic_id);
+          } else if (state.compareIds.length < 3) {
+            state.compareIds = [...state.compareIds, t.tactic_id];
+          }
+          renderTactics();
+        },
+      }, isSelected ? icon("check") : icon("plus"), tacticLabel(t.tactic_id))
+    );
+  });
+  list.appendChild(picker);
+
+  const chosen = state.compareIds
+    .map((id) => state.ranking.find((t) => t.tactic_id === id))
+    .filter(Boolean);
+
+  const grid = h("div", { class: "compare-grid" });
+  chosen.forEach((t) => {
+    const pct = t.success_rate == null ? null : Math.round(t.success_rate * 100);
+    const issues = t.failure_reasons || [];
+    grid.appendChild(
+      h("div", { class: "compare-card" },
+        h("div", { class: "compare-card-head" },
+          h("strong", { text: tacticLabel(t.tactic_id) }),
+          t.thin_evidence ? h("span", { class: "badge warn", text: "thin evidence" }) : h("span", { class: "badge ok", text: "evidence" })
+        ),
+        h("div", { class: "tactic-sub", text: t.tactic_id }),
+        h("div", { class: "compare-big", text: pct == null ? "—" : String(pct), style: { color: pct == null ? "var(--muted)" : (pct < 50 ? "var(--warn)" : "var(--text)") } },
+          pct == null ? null : h("small", { text: "% success" })
+        ),
+        h("div", { class: "bar-track", style: { maxWidth: "none" }, role: "img", "aria-label": pct == null ? "No data" : `${pct}% success rate` },
+          h("div", { class: "bar-fill" + (pct != null && pct < 50 ? " warn" : ""), style: { width: (pct || 0) + "%" } })
+        ),
+        h("div", { class: "compare-metrics" },
+          h("div", { class: "compare-metric" },
+            h("div", { class: "meta-label", text: "Sample" }),
+            h("div", { class: "meta-value", text: `${t.sample_label} used` })
+          ),
+          h("div", { class: "compare-metric" },
+            h("div", { class: "meta-label", text: "Wins" }),
+            h("div", { class: "meta-value", text: `${t.wins} of ${t.total}` })
+          )
+        ),
+        h("div", { class: "compare-failures" },
+          h("div", { class: "meta-label", text: `Failure reasons (${issues.length})` }),
+          issues.length
+            ? h("ul", {}, issues.map((reason) => h("li", { text: reason })))
+            : h("p", { class: "tiny", style: { marginTop: "4px" }, text: "No failed outcomes logged for this tactic." })
+        )
+      )
+    );
+  });
+  list.appendChild(grid);
 }
 
 function renderPlaybookMemories() {
@@ -1053,6 +1409,12 @@ function updatePendingUi(s) {
       ? `${s.pending_sync} row(s) pending sync · ${s.calls} calls and ${s.outcomes} outcomes in SQLite`
       : `Everything is synced · ${s.calls} calls and ${s.outcomes} outcomes in SQLite`;
   }
+  const bar = el("syncBarFill");
+  if (bar) {
+    const total = (s.calls || 0) + (s.outcomes || 0);
+    const synced = (s.synced_calls || 0) + (s.synced_outcomes || 0);
+    bar.style.width = total ? Math.round((synced / total) * 100) + "%" : "0%";
+  }
 }
 
 function refreshMemoryView() {
@@ -1066,6 +1428,50 @@ function pill(text, cls) {
   return h("span", { class: "badge " + (cls || ""), text });
 }
 
+function renderMemoryPipeline(data) {
+  const box = el("memoryPipeline");
+  if (!box) return;
+  clear(box);
+  const dealId = data.deal ? data.deal.deal_id : el("memDealSelect").value;
+  const dealCount = (data.deal_recall || []).length;
+  const playbookCount = (data.playbook_recall || []).length;
+  const nodes = [
+    {
+      tone: "", iconName: "database",
+      title: "Stored · SQLite",
+      value: `${(data.calls || []).length} calls · ${(data.outcomes || []).length} outcomes`,
+      sub: `${(data.suggestions || []).length} suggestions · ${data.pending_sync || 0} pending sync`,
+    },
+    {
+      tone: "mem", iconName: "memory",
+      title: `Deal bank · deal-${dealId}`,
+      value: data.no_memory ? "Recall unavailable" : `${dealCount} recalled item${dealCount === 1 ? "" : "s"}`,
+      sub: "Calls, buyer roles, objections and outcomes",
+    },
+    {
+      tone: "mem", iconName: "spark",
+      title: "Playbook bank · playbook-outcomes",
+      value: data.no_memory ? "Recall unavailable" : `${playbookCount} recalled item${playbookCount === 1 ? "" : "s"}`,
+      sub: "Tactic outcomes and failure reasons",
+    },
+  ];
+  nodes.forEach((n, i) => {
+    if (i > 0) {
+      box.appendChild(h("div", { class: "pipe-arrow", "aria-hidden": "true" }, icon("arrowRight")));
+    }
+    box.appendChild(
+      h("div", { class: "pipe-node " + n.tone },
+        h("span", { class: "pipe-ico" }, icon(n.iconName)),
+        h("div", { style: { minWidth: "0" } },
+          h("div", { class: "pipe-title", text: n.title }),
+          h("div", { class: "pipe-value", text: n.value }),
+          h("div", { class: "pipe-sub", text: n.sub })
+        )
+      )
+    );
+  });
+}
+
 async function loadMemoryData() {
   const dealId = el("memDealSelect").value;
   const timeline = el("memTimeline");
@@ -1077,6 +1483,8 @@ async function loadMemoryData() {
     const data = await api.memory(dealId);
     clear(timeline);
     clear(recall);
+    renderMemoryPipeline(data);
+    renderMemoryDealMeta(data);
 
     timeline.appendChild(h("div", { class: "tiny", style: { marginBottom: "10px" }, text: `${data.calls.length} call(s), ${data.suggestions.length} suggestion(s), ${data.outcomes.length} outcome(s) · ${data.pending_sync} pending sync` }));
 
@@ -1144,6 +1552,23 @@ async function loadMemoryData() {
   }
 }
 
+function renderMemoryDealMeta(data) {
+  const box = el("memDealMeta");
+  if (!box) return;
+  clear(box);
+  const d = data.deal || {};
+  const items = [
+    ["Company", d.company || "—"],
+    ["Stage", d.stage || "—"],
+    ["Value", money(d.value_usd ?? d.deal_value_usd)],
+    ["Last contact", fmtDate(d.last_contact_at)],
+  ];
+  if (d.competitor_mentioned) items.push(["Competitor", d.competitor_mentioned]);
+  items.forEach(([label, value]) => {
+    box.appendChild(h("span", { class: "deal-meta-chip" }, `${label}: `, h("strong", { text: value })));
+  });
+}
+
 function renderSearchResults(query, results) {
   const box = clear(el("memorySearchResults"));
   if (!results.length) {
@@ -1205,6 +1630,7 @@ async function handleSync() {
     loadPlaybook();
     if (el("memDealSelect").value) loadMemoryData();
     loadActivity();
+    loadRisks();
   } catch (e) {
     toast("Sync failed: " + e.message, "bad");
   } finally {
@@ -1216,9 +1642,38 @@ async function handleSync() {
    Chat
    ========================================================================== */
 
+async function loadChatSuggestions() {
+  state.chatSuggestionsLoaded = true;
+  try {
+    const res = await api.playbook();
+    const ranking = (res.ranking || []).filter((t) => t.total > 0);
+    const prompts = [];
+    if (ranking.length >= 2) {
+      prompts.push(`Compare ${tacticLabel(ranking[0].tactic_id)} and ${tacticLabel(ranking[1].tactic_id)}.`);
+    } else if (ranking.length === 1) {
+      prompts.push(`What does the playbook say about ${tacticLabel(ranking[0].tactic_id)}?`);
+    }
+    const withIssues = ranking.find((t) => (t.failure_reasons || []).length);
+    if (withIssues) {
+      prompts.push(`Why did ${tacticLabel(withIssues.tactic_id)} fail?`);
+    }
+    prompts.push("What works when the CISO raises a security objection?");
+    prompts.push("What failed when a competitor was mentioned?");
+    if (prompts.length) {
+      state.chatSuggestions = prompts.slice(0, 4);
+      renderChatSuggestions();
+      renderChatAsidePrompts();
+    }
+  } catch (e) {
+    // keep the default prompts
+  }
+}
+
 function renderChatSuggestions() {
-  const box = clear(el("chatSuggestions"));
-  SUGGESTED_PROMPTS.forEach((prompt) => {
+  const box = el("chatSuggestions");
+  if (!box) return;
+  clear(box);
+  state.chatSuggestions.forEach((prompt) => {
     box.appendChild(
       h("button", {
         class: "sugg-chip",
@@ -1232,9 +1687,81 @@ function renderChatSuggestions() {
   });
 }
 
+function renderChatAsidePrompts() {
+  const box = el("chatAsidePrompts");
+  if (!box) return;
+  clear(box);
+  state.chatSuggestions.forEach((prompt) => {
+    box.appendChild(
+      h("button", {
+        class: "aside-prompt",
+        type: "button",
+        onclick: () => {
+          if (state.askInFlight) return;
+          sendChat(prompt);
+        },
+      }, prompt)
+    );
+  });
+}
+
+function escapeHtml(value) {
+  return String(value).replace(/[&<>"']/g, (ch) => ({
+    "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;",
+  }[ch]));
+}
+
+function inlineMarkdown(text) {
+  return text
+    .replace(/`([^`]+)`/g, "<code>$1</code>")
+    .replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>")
+    .replace(/(^|\s)\*([^*\n]+)\*/g, "$1<em>$2</em>");
+}
+
+function markdownToHtml(text) {
+  const lines = escapeHtml(text).replace(/\r\n/g, "\n").split("\n");
+  const out = [];
+  let list = null;
+  const closeList = () => {
+    if (list) {
+      out.push(list === "ol" ? "</ol>" : "</ul>");
+      list = null;
+    }
+  };
+  for (const rawLine of lines) {
+    const line = rawLine.trim();
+    if (!line) {
+      closeList();
+      continue;
+    }
+    const heading = line.match(/^#{1,6}\s+(.*)$/);
+    const bullet = line.match(/^[-*•]\s+(.*)$/);
+    const numbered = line.match(/^\d+[.)]\s+(.*)$/);
+    if (heading) {
+      closeList();
+      out.push(`<h4>${inlineMarkdown(heading[1])}</h4>`);
+    } else if (bullet || numbered) {
+      const kind = numbered ? "ol" : "ul";
+      if (list !== kind) {
+        closeList();
+        out.push(kind === "ol" ? "<ol>" : "<ul>");
+        list = kind;
+      }
+      out.push(`<li>${inlineMarkdown((bullet || numbered)[1])}</li>`);
+    } else {
+      closeList();
+      out.push(`<p>${inlineMarkdown(line)}</p>`);
+    }
+  }
+  closeList();
+  return out.join("");
+}
+
 function messageNode(msg) {
   const isUser = msg.role === "user";
-  const bubble = h("div", { class: "msg-bubble" + (msg.error ? " error" : ""), text: msg.text });
+  const bubble = h("div", { class: "msg-bubble" + (msg.error ? " error" : "") + (isUser || msg.error ? "" : " md") });
+  if (isUser || msg.error) bubble.textContent = msg.text;
+  else bubble.innerHTML = markdownToHtml(msg.text);
   const meta = h("div", { class: "msg-meta" },
     h("span", { text: fmtTime(msg.ts) }),
     !isUser
@@ -1254,6 +1781,7 @@ function messageNode(msg) {
 
 function renderChat() {
   const box = el("chatMessages");
+  if (!box) return;
   const wasNearBottom = box.scrollHeight - box.scrollTop - box.clientHeight < 120;
   clear(box);
   if (!state.chat.length) {
@@ -1289,6 +1817,7 @@ function renderChat() {
 function updateChatSendState() {
   const input = el("chatInput");
   const btn = el("chatSend");
+  if (!input || !btn) return;
   btn.disabled = state.askInFlight || !input.value.trim();
 }
 
@@ -1380,8 +1909,22 @@ function wireEvents() {
 
   // top/overview buttons
   el("topBriefBtn").addEventListener("click", () => navigate("agent"));
+  el("topOutcomeBtn").addEventListener("click", () => openOutcomeModal({
+    deal_id: el("dealSelect").value || el("memDealSelect").value || "",
+  }));
   el("overviewBriefBtn").addEventListener("click", () => navigate("agent"));
   el("overviewChatBtn").addEventListener("click", () => navigate("chat"));
+  el("memoryGoAskBtn").addEventListener("click", () => navigate("chat"));
+  el("chatGoMemoryBtn").addEventListener("click", () => navigate("memory"));
+
+  // activity filters
+  el("activityFilter").addEventListener("click", (e) => {
+    const seg = e.target.closest(".seg");
+    if (!seg) return;
+    state.activityFilter = seg.dataset.kind || "all";
+    document.querySelectorAll("#activityFilter .seg").forEach((s) => s.classList.toggle("active", s === seg));
+    renderActivity();
+  });
 
   // agent form
   el("briefForm").addEventListener("submit", handleBriefSubmit);
@@ -1417,6 +1960,13 @@ function wireEvents() {
     state.objectionFilter = chip.dataset.objection || "";
     document.querySelectorAll("#objectionFilter .chip").forEach((c) => c.classList.toggle("active", c === chip));
     loadPlaybook();
+  });
+  el("playbookMode").addEventListener("click", (e) => {
+    const seg = e.target.closest(".seg");
+    if (!seg) return;
+    state.playbookMode = seg.dataset.mode === "compare" ? "compare" : "ranking";
+    syncPlaybookMode();
+    renderTactics();
   });
   el("playbookRefreshBtn").addEventListener("click", () => {
     loadPlaybook().then(() => toast("Playbook refreshed", "ok"));
@@ -1472,12 +2022,15 @@ function init() {
   hydrateIcons();
   renderBriefEmpty();
   renderChatSuggestions();
+  renderChatAsidePrompts();
+  renderDealContext("");
   wireEvents();
   updateTranscriptCount();
   updateChatSendState();
   renderChat();
   navigate(parseHash(), { push: false });
   loadDeals();
+  loadChatSuggestions();
 }
 
 init();

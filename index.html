@@ -4,8 +4,9 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="description" content="Deal Intelligence Agent — an AI sales agent with persistent Hindsight memory.">
+  <meta name="color-scheme" content="dark">
   <title>Deal Intelligence Agent</title>
-  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%230f766e' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m12 3 1.9 5.8L20 10.7l-5.1 3.7L14.8 21 12 17.4 9.2 21l-.1-6.6L4 10.7l6.1-1.9z'/%3E%3C/svg%3E">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%237c9cff' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m12 3 1.9 5.8L20 10.7l-5.1 3.7L14.8 21 12 17.4 9.2 21l-.1-6.6L4 10.7l6.1-1.9z'/%3E%3C/svg%3E">
   <link rel="stylesheet" href="/static/css/app.css">
 </head>
 <body>
@@ -19,7 +20,7 @@
         </div>
         <div>
           <div class="brand-name">Deal Intelligence</div>
-          <div class="brand-sub">AI agent with Hindsight memory</div>
+          <div class="brand-sub">AI copilot with Hindsight memory</div>
         </div>
       </div>
 
@@ -58,9 +59,13 @@
         <button class="icon-btn menu-btn" id="menuBtn" type="button" aria-label="Open navigation" aria-controls="sidebar" aria-expanded="false">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 6h16"/><path d="M4 12h16"/><path d="M4 18h16"/></svg>
         </button>
-        <h1 id="viewTitle">Overview</h1>
+        <div class="topbar-title">
+          <span class="topbar-kicker">Deal Intelligence</span>
+          <h1 id="viewTitle">Overview</h1>
+        </div>
         <div class="topbar-actions">
-          <button class="btn secondary sm" id="topBriefBtn" type="button">New brief</button>
+          <button class="btn secondary sm" id="topOutcomeBtn" type="button">Log outcome</button>
+          <button class="btn sm" id="topBriefBtn" type="button">New brief</button>
         </div>
       </header>
 
@@ -70,7 +75,7 @@
           <div class="page-head">
             <div>
               <h2>Deal intelligence at a glance</h2>
-              <p>Live counts from SQLite, the latest calls and outcomes, and the deals that need attention.</p>
+              <p>Live counts from SQLite, the latest calls and outcomes, and the next actions that move deals forward.</p>
             </div>
             <div class="actions">
               <button class="btn" type="button" id="overviewBriefBtn">Generate a brief</button>
@@ -82,12 +87,16 @@
 
           <div class="card flow-card" id="memoryFlow" aria-label="Memory pipeline"></div>
 
-          <div class="grid side-main" style="margin-top:16px;">
+          <div class="grid overview-grid">
             <div class="stack">
               <div class="card">
                 <div class="card-head">
                   <h3>Recent interactions</h3>
-                  <span class="hint">Calls and outcomes saved to SQLite</span>
+                  <div class="segmented" id="activityFilter" role="group" aria-label="Filter recent interactions">
+                    <button class="seg active" type="button" data-kind="all">All</button>
+                    <button class="seg" type="button" data-kind="call">Calls</button>
+                    <button class="seg" type="button" data-kind="outcome">Outcomes</button>
+                  </div>
                 </div>
                 <div id="activityList"></div>
               </div>
@@ -99,12 +108,21 @@
                 <div id="leadersList"></div>
               </div>
             </div>
-            <div class="card">
-              <div class="card-head">
-                <h3>At-risk deals</h3>
-                <span class="hint">From at-risk rules</span>
+            <div class="stack">
+              <div class="card actions-card">
+                <div class="card-head">
+                  <h3>Next best actions</h3>
+                  <span class="hint">From live SQLite state</span>
+                </div>
+                <div class="card-body stack-sm" id="nextActions"></div>
               </div>
-              <div id="risksList"></div>
+              <div class="card">
+                <div class="card-head">
+                  <h3>At-risk deals</h3>
+                  <span class="hint">From at-risk rules</span>
+                </div>
+                <div id="risksList"></div>
+              </div>
             </div>
           </div>
         </section>
@@ -122,48 +140,68 @@
           </div>
 
           <div class="grid main-side">
-            <form class="card" id="briefForm" novalidate>
-              <div class="card-body stack" style="gap:14px;">
-                <div class="field" id="dealField">
-                  <label for="dealSelect">Deal</label>
-                  <select id="dealSelect" class="select" aria-describedby="dealHint"></select>
-                  <span class="hint" id="dealHint">D01 and D02 are the security demo deals.</span>
-                </div>
-                <div class="field">
-                  <label for="buyerRole">Buyer role <span class="tiny">(optional)</span></label>
-                  <input id="buyerRole" class="input" type="text" placeholder="e.g. CISO, CFO" autocomplete="off">
+            <form class="card brief-form" id="briefForm" novalidate>
+              <div class="card-head">
+                <h3>Build a brief</h3>
+                <span class="hint">Step by step</span>
+              </div>
+              <div class="card-body stack" style="gap:16px;">
+                <div class="step-block">
+                  <div class="step-label"><span class="step-num">1</span> Choose a deal</div>
+                  <div class="field" id="dealField">
+                    <label for="dealSelect" class="sr-only">Deal</label>
+                    <select id="dealSelect" class="select" aria-describedby="dealHint"></select>
+                    <span class="hint" id="dealHint">D01 and D02 are the security demo deals.</span>
+                  </div>
                 </div>
 
-                <div class="field" id="transcriptField">
-                  <div class="row" style="justify-content:space-between;">
-                    <label for="transcript">Call transcript</label>
-                    <span class="tiny" id="transcriptCount">0 characters</span>
+                <div class="step-block">
+                  <div class="step-label"><span class="step-num">2</span> Buyer context</div>
+                  <div class="field">
+                    <label for="buyerRole">Buyer role <span class="tiny">(optional)</span></label>
+                    <input id="buyerRole" class="input" type="text" placeholder="e.g. CISO, CFO" autocomplete="off">
                   </div>
-                  <textarea id="transcript" class="textarea" placeholder="Paste the latest call transcript here..."></textarea>
-                  <span class="field-error" id="transcriptError">Add a transcript before generating a brief.</span>
-                  <span class="hint">The latest saved transcript for the deal loads automatically. You can edit it.</span>
+                </div>
+
+                <div class="step-block">
+                  <div class="step-label"><span class="step-num">3</span> Call transcript</div>
+                  <div class="field" id="transcriptField">
+                    <div class="row" style="justify-content:space-between;">
+                      <label for="transcript">Transcript</label>
+                      <span class="tiny" id="transcriptCount">0 characters</span>
+                    </div>
+                    <textarea id="transcript" class="textarea" placeholder="Paste the latest call transcript here..."></textarea>
+                    <span class="field-error" id="transcriptError">Add a transcript before generating a brief.</span>
+                    <span class="hint">The latest saved transcript for the deal loads automatically. You can edit it.</span>
+                  </div>
                 </div>
 
                 <div class="suggestions-box" id="suggestionsBox" hidden></div>
 
-                <div class="switch-row">
-                  <button type="button" id="memoryToggle" class="switch" role="switch" aria-checked="false" aria-labelledby="memoryToggleTitle" aria-describedby="memoryToggleDesc"></button>
-                  <div>
-                    <div class="switch-title" id="memoryToggleTitle">Memory: OFF</div>
-                    <div class="switch-desc" id="memoryToggleDesc">When ON, the agent recalls similar-deal memories and playbook outcomes from Hindsight.</div>
+                <div class="step-block">
+                  <div class="step-label"><span class="step-num">4</span> Memory</div>
+                  <div class="switch-row">
+                    <button type="button" id="memoryToggle" class="switch" role="switch" aria-checked="false" aria-labelledby="memoryToggleTitle" aria-describedby="memoryToggleDesc"></button>
+                    <div>
+                      <div class="switch-title" id="memoryToggleTitle">Memory: OFF</div>
+                      <div class="switch-desc" id="memoryToggleDesc">When ON, the agent recalls similar-deal memories and playbook outcomes from Hindsight.</div>
+                    </div>
                   </div>
                 </div>
 
                 <div class="alert bad" id="briefError" role="alert" hidden></div>
 
-                <div class="row">
+                <div class="row form-actions">
                   <button class="btn" type="submit" id="briefBtn">Generate brief</button>
                   <span class="tiny">A new transcript is saved as a call and retained in Hindsight.</span>
                 </div>
               </div>
             </form>
 
-            <div id="briefResult" aria-live="polite"></div>
+            <div class="stack">
+              <div class="card deal-context" id="dealContext"></div>
+              <div id="briefResult" aria-live="polite"></div>
+            </div>
           </div>
         </section>
 
@@ -191,13 +229,19 @@
           <div class="grid side-main">
             <div class="card">
               <div class="card-head">
-                <h3 id="rankingTitle">Winning tactics</h3>
-                <span class="hint" id="rankingHint">Ranked by success rate</span>
+                <div>
+                  <h3 id="rankingTitle">Winning tactics</h3>
+                  <span class="hint" id="rankingHint">Ranked by success rate</span>
+                </div>
+                <div class="segmented" id="playbookMode" role="group" aria-label="Playbook display mode" style="margin-left:auto;">
+                  <button class="seg active" type="button" data-mode="ranking">Ranking</button>
+                  <button class="seg" type="button" data-mode="compare">Compare</button>
+                </div>
               </div>
               <div id="tacticsList"></div>
             </div>
             <div class="stack">
-              <div class="card">
+              <div class="card memory-panel">
                 <div class="card-head">
                   <h3>Recalled from Hindsight</h3>
                   <span class="hint">Bank: playbook-outcomes</span>
@@ -223,16 +267,22 @@
               <h2>Memory</h2>
               <p>See what the agent stores for each deal and what Hindsight recalls. Every item is real backend data.</p>
             </div>
+            <div class="actions">
+              <button class="btn secondary" type="button" id="memoryGoAskBtn">Ask about memory</button>
+            </div>
           </div>
 
           <div class="sync-row">
-            <div>
+            <div class="sync-icon" aria-hidden="true"><span data-icon="refresh"></span></div>
+            <div class="sync-copy">
               <div class="section-title" id="pendingTitle">Hindsight sync</div>
               <div class="subtle" id="pendingText">Loading pending memories…</div>
+              <div class="sync-bar" aria-hidden="true"><div class="sync-bar-fill" id="syncBarFill" style="width:0%"></div></div>
             </div>
-            <span class="spacer"></span>
             <button class="btn secondary" type="button" id="syncBtn">Sync pending memories</button>
           </div>
+
+          <div class="card memory-pipeline" id="memoryPipeline" aria-label="How memory flows"></div>
 
           <div class="card" style="margin-bottom:16px;">
             <div class="card-head">
@@ -255,19 +305,18 @@
           <div class="card">
             <div class="card-head">
               <h3>What the agent remembers</h3>
-              <label class="hint" for="memDealSelect" style="display:flex;align-items:center;gap:6px;">
-                Deal
-              </label>
-              <select id="memDealSelect" class="select" style="max-width:280px;"></select>
+              <label class="hint deal-pick" for="memDealSelect">Deal</label>
+              <select id="memDealSelect" class="select" style="max-width:280px;" aria-label="Choose a deal"></select>
             </div>
             <div class="card-body">
-              <div class="grid cols-2">
+              <div class="memory-deal-meta" id="memDealMeta"></div>
+              <div class="grid cols-2 memory-cols">
                 <div>
                   <div class="brief-block-title">Deal memory in SQLite</div>
                   <div id="memTimeline"></div>
                 </div>
                 <div>
-                  <div class="brief-block-title">Recalled from Hindsight</div>
+                  <div class="brief-block-title recall-title-main"><span data-icon="spark"></span> Recalled from Hindsight</div>
                   <div id="memRecall"></div>
                 </div>
               </div>
@@ -287,26 +336,48 @@
             </div>
           </div>
 
-          <div class="card chat-shell">
-            <div class="chat-head">
-              <h3>Playbook Agent</h3>
-              <span class="badge mem">Hindsight reflect</span>
-              <span class="hint" style="margin-left:auto;">Bank: playbook-outcomes</span>
+          <div class="grid chat-layout">
+            <div class="card chat-shell">
+              <div class="chat-head">
+                <div class="chat-agent-id">
+                  <span class="agent-orb" aria-hidden="true"><span data-icon="spark"></span></span>
+                  <div>
+                    <h3>Playbook Agent</h3>
+                    <span class="hint">Reflects over past outcomes and failure reasons</span>
+                  </div>
+                </div>
+                <span class="badge mem">Hindsight reflect</span>
+                <span class="hint" style="margin-left:auto;">Bank: playbook-outcomes</span>
+              </div>
+              <div class="chat-context">
+                <span class="badge">Current conversation</span>
+                <span>Saved in this browser only.</span>
+                <span class="badge mem">Persistent memory</span>
+                <span>Lives in Hindsight and SQLite. See the Memory view.</span>
+              </div>
+              <div class="chat-messages" id="chatMessages" role="log" aria-live="polite" aria-label="Conversation"></div>
+              <div class="chat-suggestions" id="chatSuggestions" aria-label="Suggested questions"></div>
+              <form class="chat-input-row" id="chatForm">
+                <textarea id="chatInput" rows="1" placeholder="Ask what works when a CISO raises a security objection…" aria-label="Message the playbook agent"></textarea>
+                <button class="btn chat-send" type="submit" id="chatSend" aria-label="Send message" title="Send">
+                  <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m22 2-7 20-4-9-9-4Z"/><path d="M22 2 11 13"/></svg>
+                </button>
+              </form>
             </div>
-            <div class="chat-context">
-              <span class="badge">Current conversation</span>
-              <span>Saved in this browser only.</span>
-              <span class="badge mem">Persistent memory</span>
-              <span>Lives in Hindsight and SQLite. See the Memory view.</span>
-            </div>
-            <div class="chat-messages" id="chatMessages" role="log" aria-live="polite" aria-label="Conversation"></div>
-            <div class="chat-suggestions" id="chatSuggestions"></div>
-            <form class="chat-input-row" id="chatForm">
-              <textarea id="chatInput" rows="1" placeholder="Ask what works when a CISO raises a security objection…" aria-label="Message the playbook agent"></textarea>
-              <button class="btn chat-send" type="submit" id="chatSend" aria-label="Send message" title="Send">
-                <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m22 2-7 20-4-9-9-4Z"/><path d="M22 2 11 13"/></svg>
-              </button>
-            </form>
+            <aside class="stack chat-aside">
+              <div class="card">
+                <div class="card-head"><h3>How answers work</h3></div>
+                <div class="card-body subtle stack-sm">
+                  <p>Each question runs a low-budget Hindsight reflect over the <span class="mono">playbook-outcomes</span> bank.</p>
+                  <p>The agent cites real outcomes and failure reasons. It does not change the SQLite ranking.</p>
+                  <button class="btn secondary sm" type="button" id="chatGoMemoryBtn">Open Memory view</button>
+                </div>
+              </div>
+              <div class="card">
+                <div class="card-head"><h3>Prompt ideas</h3><span class="hint">Click to ask</span></div>
+                <div class="card-body stack-sm" id="chatAsidePrompts"></div>
+              </div>
+            </aside>
           </div>
         </section>
       </main>
