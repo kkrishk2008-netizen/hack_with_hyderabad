@@ -78,8 +78,13 @@ from `GET /`, and the page calls the API on the same origin. Do not open
 `index.html` as a file.
 
 `reset.py` runs in this order: clear Hindsight banks (`playbook-outcomes` and
-`deal-*` only), delete `deals.db`, create tables, seed SQLite, then retain to
-Hindsight. It prints progress per deal and per retained item.
+`deal-*` only), delete `deals.db` (plus `-wal` and `-shm` sidecar files),
+create tables, seed SQLite, then retain to Hindsight. It prints progress per
+deal and per retained item.
+
+`main.py` creates the SQLite tables on startup if they are missing, so the
+server starts cleanly on a fresh clone. Run `reset.py` to load the 18 demo
+deals.
 
 ## Architecture
 

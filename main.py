@@ -24,6 +24,7 @@ from __future__ import annotations
 
 import datetime
 import logging
+from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any, Literal
 
@@ -45,7 +46,17 @@ logging.basicConfig(
 )
 logger = logging.getLogger("deal_agent")
 
-app = FastAPI(title="Deal Intelligence Agent")
+
+@asynccontextmanager
+async def lifespan(_app: FastAPI):
+    # Create tables if the database is missing or new, so the server starts
+    # cleanly on a fresh clone without running reset.py or seed.py first.
+    db.init_db()
+    logger.info("SQLite ready")
+    yield
+
+
+app = FastAPI(title="Deal Intelligence Agent", lifespan=lifespan)
 
 BASE_DIR = Path(__file__).resolve().parent
 STATIC_DIR = BASE_DIR / "static"

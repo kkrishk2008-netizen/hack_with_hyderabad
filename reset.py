@@ -30,15 +30,17 @@ def _log(message: str) -> None:
 
 
 def _delete_db(path: str) -> None:
-    try:
-        os.remove(path)
-    except FileNotFoundError:
-        pass
-    except PermissionError:
-        raise SystemExit(
-            f"Cannot delete {path!r}: permission denied. "
-            "Stop uvicorn first, then run reset again."
-        ) from None
+    # Also remove SQLite WAL sidecar files left by journal_mode=WAL.
+    for target in (path, path + "-wal", path + "-shm"):
+        try:
+            os.remove(target)
+        except FileNotFoundError:
+            pass
+        except PermissionError:
+            raise SystemExit(
+                f"Cannot delete {target!r}: permission denied. "
+                "Stop uvicorn first, then run reset again."
+            ) from None
 
 
 def reset(db_only: bool = False) -> dict[str, Any]:
